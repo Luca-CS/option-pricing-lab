@@ -77,6 +77,7 @@ class CostInputs:
     min_spread: float | None = None  # digitals as call spreads when given, with `delta_max` by kind of digital
     delta_max: dict = field(default_factory=dict)
     measured: tuple = ()  # the candidates whose two signs come from the product, not from groups that disagree
+    rates_mean_reversion: float | None = None  # the stochastic rates model's, from the cost table; None: the market's
 
     def __post_init__(self):
         if self.side not in SIDES:
@@ -223,6 +224,7 @@ class _Lines:
         self.fixings, self.workers, self.fast = fixings, workers, fast
         self.program = product.program
         self.share = self.program.has_issuer_call  # one issuer's policy per run, fitted on its first set
+        self.rates_mean_reversion: float | None = None  # the cost table's, for the stochastic rates line
         self.clock = Clock(product.valuation, product.calendar)
         self.timeline = build_timeline(self.program, self.clock)
         self.T_obs = profile.observation_times[-1] if profile.observation_times else self.timeline.horizon
@@ -374,7 +376,7 @@ class _Lines:
 
     def _rates_run(self) -> _Run:
         """The hybrid (local vol under a Hull-White rate) on the base's spot normals."""
-        model = self.ctx.rates_model(self.horizon)
+        model = self.ctx.rates_model(self.horizon, a=self.rates_mean_reversion)
         d = self.decision
         return _Run(
             price_many(
@@ -617,7 +619,8 @@ def _model_lines(models, x, base_pairs, inputs, lines, line, final_extra):
             c.origin = "assumption"  # the weakest of its inputs: the mean reversion
             c.note = (note + " · " if note else "") + (
                 f"Hull-White sigma {1e4 * p['sigma']:.0f} bp ({p.get('origin', {}).get('sigma', 'derived')}), "
-                f"mean reversion {100 * p['a']:.0f} % (assumption), equity-rate correlation {p['rho']:+.2f} "
+                f"mean reversion {100 * (inputs.rates_mean_reversion or p['a']):.0f} % (assumption, the cost table's), "
+                f"equity-rate correlation {p['rho']:+.2f} "
                 f"({p.get('origin', {}).get('rho', 'derived')}); local vol recalibrated under the rates"
             )
         if name == "local_corr":
@@ -780,6 +783,7 @@ def _desk_price(
     if solving and anchor is not None:
         sets = [{coupon_param: anchor}, *sets]
     lines = _Lines(product, ctx, fmt, decision, profile, sets, fixings, workers, fast)
+    lines.rates_mean_reversion = inputs.rates_mean_reversion
     values, runs = _settled(inputs, lines, target, solving)
     base = runs.pop("base")
     single = runs

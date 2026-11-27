@@ -440,6 +440,16 @@ SECTIONS = {
                 Field("slv_mix", "number", None, "SLV mix (not calibrated)", "", minimum=0.0, maximum=1.0),
                 Field("min_spread", "number", None, "Digitals: minimum spread", "of initial", minimum=0.0, maximum=0.5),
                 Field(
+                    "rates_mean_reversion",
+                    "number",
+                    None,
+                    "Rates mean reversion (stochastic rates reserve, an assumption)",
+                    "per annum",
+                    minimum=0.001,
+                    maximum=0.5,
+                    visible_if=_v("issuer_call.notice_days", *range(31)),
+                ),
+                Field(
                     "delta_max_coupon",
                     "number",
                     None,
