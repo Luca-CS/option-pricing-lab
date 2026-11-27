@@ -1,6 +1,6 @@
 # Showcase: the desk on real history, in fifteen minutes
 
-A book of twelve trades is ready in its own store (`<data>/showcase`), so your own trades stay out of it. Each trade was dealt on a past date,
+A book of fourteen trades and four hedges is ready in its own store (`<data>/showcase`), so your own trades stay out of it. Each trade was dealt on a past date,
 with its coupon solved on that date's market at the desk's client price, with the lines of that quote kept as its reserve, and real closes are loaded as fixings. The market in use is the close of 4 November 2026.
 
 Open it from the checkout, with the front built (`npm run build` in `frontend/`). `--workers 6` is what the times
@@ -31,14 +31,14 @@ snapshots and switches the desk to one.
 
 The snapshot of 01 Jul 2022 is the one market with an SVI fit on a real chain, `observed`.
 
-## 3. Book: eleven live trades, each name on its own market
+## 3. Book: thirteen live trades and three hedges, each name on its own market
 
 Trading › Book, then **Value the book**. Quick takes about 26 s, Standard about 57 s.
 
-- **Value about -56.4 m**, ± 22 k on Quick and ± 10 k on Standard. The trades were sold by the desk, so the value is negative. It is the value at the **base**, local vol or replication.
-- **Reserves left: 572 k of 893 k at issue,** so a value net of reserves of about -56.96 m. Each position shows its own. They amortise by the calendar and SHOW-01, called, has released its own. **Open SHOW-09** for the lines of a worst-of, frozen as they were on its strike date.
-- **Two simulations:** 8 trades on SPX, 3 worst-ofs. A trade on another single name would get a group of its own, on its own market.
-- **Delta by name:** SPX about -194 k per 1 %.
+- **Value about -56.05 m** on Quick (the SPX group ± 18 k). The trades were sold by the desk, so the value is negative. It is the value at the **base**, local vol or replication.
+- **Reserves left: about 600 k of 948 k at issue,** so a value net of reserves of about -56.65 m. Each position shows its own. They amortise by the calendar and SHOW-01, called, has released its own. **Open SHOW-09** for the lines of a worst-of, frozen as they were on its strike date.
+- **Two simulations:** 10 trades and the 3 live hedges on SPX, 3 worst-ofs. A trade on another single name would get a group of its own, on its own market.
+- **Delta by name:** SPX about -168 k per 1 %, the future's long delta in it.
 - **Worst-ofs read the lake:** each name its own surface, and a measured correlation (NDX-SPX 0.91, SPX-SX5E 0.61). The market explorer's other names hold inputs for them only if you type some: what is typed wins.
 - **Report** writes a standalone HTML page of the book, with the reserves.
 
@@ -110,6 +110,28 @@ The coupon goes from 5.87 % on the base to 3.80 % ± 0.07.
 6. **Book it** (a trader's action). Quantity -1 for a sale: the trade's page shows the frozen lines.
 
 Numbers and limits, including what the mix and the correlation of the variances move: [pricing.md](pricing.md).
+
+## 9. Hedging: the hedges are trades
+
+**Trading › Hedging.** The seed books four hedges on the market in use, at their fair levels, tagged `showcase-hedge`:
+a long index future (5 lots), a receiver swap of 2 m over 5 years at par, a dividend swap on next year's SPX dividends
+(20 per point), and an OTC put at 95 % for 3 months (300 units) left as a what-if.
+
+- **The book takes them.** The live ones sit in the SPX group beside the notes, valued in closed form (SE 0), worth
+  nothing at their fair levels: the SPX group is about -41.68 m, with an SPX delta of about -167.9 k per 1 %.
+- **The what-if.** With "Include the what-ifs" ticked, the put joins: the SPX group is then about -41.65 m, and its delta
+  -171.5 k. Promote the put to book it live, or discard it.
+- **New risk factors.** Book risk now shows the dividends of each calendar year (SPX 2027: about 1,930 per +1 %) and the
+  bank's funding spread (about 5,075 per bp), on the notes and on the instruments that read them.
+- **The optimizer.** Start with delta alone and futures only: it is quick. Vega by tenor, the OTC vanillas and a 250-day
+  VaR control on this book take much longer at Standard.
+- **A hedged life.** Quant › Replay, with a hedge: the 2020 BRC hedged by futures, daily, is in [replay.md](replay.md).
+
+## 10. Calls: the issuer's calls
+
+Trading › Calls lists the next call date of each live issuer callable. The review prices each note going on and called at
+that date, on the same random numbers, and says what the issuer should do. The showcase has no issuer callable: quote one
+in the Builder (Issuer callable, a preset) and book it to see it here.
 
 ## What this does not show
 
