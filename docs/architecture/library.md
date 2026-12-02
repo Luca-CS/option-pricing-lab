@@ -210,4 +210,5 @@ The API, the job queue, the worker and the CLI over the packages above: [api.md]
   A restart forgets no job; a job a crash interrupted ends in error, never resumed.
 - `persistence/` keeps everything in one SQLite database (WAL, SQLAlchemy Core, Alembic migrations).
 - Every name is valued on its own market: the one in use for its name, else the lake's at the same date, else flat
-  inputs. The book is valued in independent groups (one per single name, one per worst-of).
+  inputs. The book is valued in independent groups (one per single name, one per worst-of, one per name
+  for the notes on the rates alone).

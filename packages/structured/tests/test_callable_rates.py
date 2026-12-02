@@ -1,14 +1,17 @@
 """Issuer callables under stochastic rates: the hybrid's deflated payments, the deterministic limit, and the issuer's
 call on a note on rates alone against a Hull-White PDE (the policy at most 4 SE plus 2 bp above it, never below)."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 from _callable_refs import hw_callable_bond
-from _structured_refs import FLAT, VOL
+from _structured_refs import FLAT, VOL, flat_context
 
 from optlab.core import BlackScholesModel
 from optlab.core.rates import HullWhite1F, HybridModel
 from optlab.structured.compiler import compile_sheet
+from optlab.structured.portfolio import Book, Position, split_rates
 from optlab.structured.presets import preset
 from optlab.structured.pricer import price_many
 from optlab.structured.script.nodes import IssuerCall
@@ -133,3 +136,30 @@ def test_a_note_on_the_rates_alone_is_priced_on_the_hybrid_when_the_market_has_o
 
     q = quote(preset("callable_fixed_coupon_note"), ctx, n_paths=20_000, control=None)
     assert q.decision.model == "hybrid" and q.coupon_rate is not None
+
+
+# --- the book on the quote's model ---
+
+
+def test_the_book_values_a_note_on_the_rates_alone_on_its_quote_s_base():
+    """The note alone in its group: the stochastic rates, as its quote; a note paying on the spot beside it keeps both on
+    local vol, so `split_rates` puts them apart."""
+    ctx = dataclasses.replace(flat_context(), rates={"a": HW.a, "sigma": HW.sigma, "rho": 0.0, "particles": 5_000})
+    changes = {"general.pay_lag": 0, "issuer_call.notice_days": 0, "wrapper.solve": "upfront"}
+    note = preset("callable_fixed_coupon_note", **{**changes, "coupon.rate": 0.045})
+    rc = preset("callable_reverse_convertible", **changes)
+    product = compile_sheet(note, ctx.valuation)
+    timeline = build_timeline(product.program, Clock(product.valuation, product.calendar))
+    times = [t for t in timeline.event_times if t > 0]
+    ref = 100 * hw_callable_bond(
+        [(t, 0.045) for t in times], dict.fromkeys(times[:-1], 1.0), times[-1], ctx.market, HW.a, HW.sigma
+    )
+    book = Book([Position("note", note, -1.0)])
+    got = book.price(ctx, n_paths=40_000)
+    assert got.model == "hybrid"
+    assert abs(got.value + ref) <= 4 * got.stderr + 0.02, (got.value, ref, got.stderr)
+    greeks = book.greeks(ctx, n_paths=20_000)
+    assert abs(greeks["delta"]["total"]) < 1e-3  # the flows never read the spot (the policy's state does)
+    others, alone = split_rates([Position("rc", rc), Position("note", note)])
+    assert [p.name for p in others] == ["rc"] and [p.name for p in alone] == ["note"]
+    assert Book([Position("rc", rc), Position("note", note)]).price(ctx, n_paths=2_000).model == "lv"

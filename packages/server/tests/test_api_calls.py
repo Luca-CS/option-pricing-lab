@@ -66,3 +66,22 @@ def test_the_calls_to_come_the_review_and_the_call(a, trader):
     assert trader.post(f"/api/v1/trading/trades/{other}/call", json={}).status_code == 409
     assert high not in {r["trade_id"] for r in trader.get("/api/v1/trading/calls").json()["calls"]}
     assert any(e["action"] == "call_trade" and e["target"] == high for e in a.state.audit.entries(200))
+
+
+def test_a_note_on_the_rates_alone_is_a_group_of_its_own(a, trader, monkeypatch):
+    """The book and the review on the quote's base (ADR-0027), the stochastic rates, when the market has a rates model."""
+    rates = {"a": 0.03, "sigma": 0.008, "rho": 0.0, "particles": 2_000}
+    monkeypatch.setattr(a.state.desk, "rates_model", lambda name, ctx: rates)
+    sheet = preset_sheet(trader, "callable_fixed_coupon_note")
+    r = trader.post("/api/v1/trading/trades", json={"sheet": sheet, "coupon_rate": 0.045, "quantity": -1.0})
+    assert r.status_code == 201, r.text
+    note = r.json()["trade_id"]
+    r = trader.post("/api/v1/trading/book/valuations", json={"options": {"n_paths": 2000, "greeks": False}})
+    book = a.wait(trader, r.json()["job_id"])["result"]
+    (group,) = [p["group"] for p in book["positions"] if p["name"] == note]
+    models = {g["label"]: g["model"] for g in book["groups"]}
+    assert group.endswith(" rates") and models[group] == "hybrid"
+    assert all(m != "hybrid" for label, m in models.items() if label != group)
+    r = trader.post("/api/v1/trading/calls/reviews", json={"trade_ids": [note], "options": {"n_paths": 2000}})
+    (row,) = a.wait(trader, r.json()["job_id"])["result"]["reviews"]
+    assert abs(row["going_on"]["delta"]) < 0.02 and row["decision"] in ("call", "keep", "close")

@@ -31,6 +31,8 @@ These two risks needed models of their own, measured the same way, without movin
 - **Rate-driven callables.** A fixed-coupon note's call depends on the rates alone: under deterministic curves its
   issuer option is the immediate call or nothing. Its gap to the hybrid is always in the desk's favour when it sells,
   and the hybrid prices it (the base for that class). Equity callables keep local vol as their base.
+  The quote, the book, the risk, the P&L and the call review agree on it: in a book, these notes are a group of their own
+  per name (`portfolio.split_rates`). Without a rates model in the lake, they stay on deterministic curves, with a warning.
 - **Local correlation: a lambda shift anchored at the measured matrix** (Langnau's family,
   `structured.localcorr.LambdaShift`).
   - The model is rho(X) = C + lambda+ (U - C) + lambda- (I - C), with lambda a bounded function of the basket's level in standard

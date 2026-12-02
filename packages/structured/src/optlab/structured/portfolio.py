@@ -61,6 +61,20 @@ def merged_history(items, ctx, market=None) -> dict:
     return history
 
 
+def on_rates_alone(product) -> bool:
+    """A single name's issuer callable whose flows never read the underlying (a fixed or snowball coupon, the notional
+    back): the rates drive its call, so the stochastic rates model is its base (policy `issuer_callable_rates`)."""
+    if not isinstance(product, TermSheet) or product.mask.name != "callable" or len(product.underlyings) > 1:
+        return False
+    return product.get("coupon.type") in ("fixed", "snowball") and product.get("downside.type") == "none"
+
+
+def split_rates(positions: list) -> tuple[list, list]:
+    """The positions priced on their name's own base, and the notes on the rates alone, a group of their own."""
+    alone = [p for p in positions if on_rates_alone(p.product)]
+    return [p for p in positions if not on_rates_alone(p.product)], alone
+
+
 @dataclass
 class Position:
     """`quantity` units of a product (a term sheet, a script, a Quote or a linear hedging instrument), signed: positive
@@ -271,8 +285,16 @@ class Book:
             worst.early_termination,
             max(it["profile"].horizon for it in items),
             names,
+            pays_on_spot=any(it["profile"].pays_on_spot for it in items),
         )
-        return decide(prof, ctx.t_max, model, control=None, has_surfaces=getattr(ctx, "has_surfaces", True))
+        return decide(
+            prof,
+            ctx.t_max,
+            model,
+            control=None,
+            has_surfaces=getattr(ctx, "has_surfaces", True),
+            has_rates=bool(getattr(ctx, "rates", None)),
+        )
 
     @overload
     def price(
