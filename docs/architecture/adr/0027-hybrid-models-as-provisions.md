@@ -55,10 +55,18 @@ These two risks needed models of their own, measured the same way, without movin
   a 5-year note above the curve.
 - References: Hull-White closed forms (bonds, Jamshidian, Black-Scholes under Hull-White), the smile kept by the recalibrated local vol, and a Hull-White PDE for the callable fixed-coupon note.
 
+## Limits
+
+- The hybrid runs on NumPy: no native port. The risk engine has no rates-model or correlation-model measure of its own.
+- The issuer's discounting is the sheet's flat spread on every note, not a curve by tenor.
+- The equity-rate correlation is the estimate alone: its band is kept beside it, and no line moves it in the quote.
+- The stochastic rates reserve is measured on one name; a basket has none.
+- A cross-zone basket has no floor from its members' implied skew: its measured shape may have no downside.
+
 ## Alternatives considered
 
 - **A two-factor rates model, or a stochastic spread in the price.** The lake holds no swaption or cap volatility to
-  calibrate them. The spread's realistic correlation with the equity lowers the gap, so it would understate the reserve. Kept as diagnostics.
+  calibrate them. The spread's realistic correlation with the equity lowers the gap, so it would understate the reserve. Neither is built.
 - **The hybrid as the base for every callable.** Its parameters are history and assumption, not quotes, and its
   numbers would move with them. It is a provision, except where local vol values the product's main risk at nothing.
 - **Dupire under stochastic rates without the correction.** It misprices 5-year vanillas by 0.6 to 0.85 vol points.

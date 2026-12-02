@@ -38,6 +38,7 @@ STARTING = {
             repo=(-0.0005, -0.001, -0.002),
             spot=(0.0002, 0.0005, 0.001),
             slv_mix=(0.5, 0.5, 0.5),
+            rates_mean_reversion=(0.03, 0.03, 0.03),
             min_spread=(0.005, 0.01, 0.02),
             delta_max_coupon=(1.0, 1.0, 0.5),
             delta_max_autocall=(1.0, 1.0, 0.5),
@@ -57,6 +58,7 @@ STARTING = {
             repo=(-0.0005, -0.001, -0.002),
             spot=(0.0003, 0.0007, 0.0015),
             slv_mix=(0.5, 0.5, 0.5),
+            rates_mean_reversion=(0.03, 0.03, 0.03),
             min_spread=(0.005, 0.01, 0.02),
             delta_max_coupon=(1.0, 1.0, 0.5),
             delta_max_autocall=(1.0, 1.0, 0.5),
@@ -76,6 +78,7 @@ STARTING = {
             repo=(-0.001, -0.002, -0.004),
             spot=(0.0005, 0.001, 0.002),
             slv_mix=(0.5, 0.5, 0.5),
+            rates_mean_reversion=(0.03, 0.03, 0.03),
             min_spread=(0.01, 0.02, 0.03),
             delta_max_coupon=(1.0, 1.0, 0.5),
             delta_max_autocall=(1.0, 1.0, 0.5),
@@ -87,6 +90,7 @@ STARTING = {
 # Parameter -> how groups combine when it is not a signed bump: the widest spread and the tightest delta limit are the prudent ones.
 RULES = {
     "slv_mix": "max",
+    "rates_mean_reversion": "max",
     "min_spread": "max",
     "delta_max_coupon": "min",
     "delta_max_autocall": "min",
@@ -214,8 +218,11 @@ class Resolved:
         mix = self.params["slv_mix"]["value"] if "slv_mix" in self.params else None
         delta = {kind: self.params[f]["value"] for kind, f in DELTA_FIELD.items() if f in self.params}
         spread = self.params["min_spread"]["value"] if "min_spread" in self.params else None
+        mean_reversion = self.params["rates_mean_reversion"]["value"] if "rates_mean_reversion" in self.params else None
         measured = tuple(k for k in candidates if self.params[k].get("measured"))
-        return CostInputs(bumps, self.side, defaults, candidates, mix, spread, delta, measured)
+        return CostInputs(
+            bumps, self.side, defaults, candidates, mix, spread, delta, measured, rates_mean_reversion=mean_reversion
+        )
 
     def as_json(self) -> dict:
         return {

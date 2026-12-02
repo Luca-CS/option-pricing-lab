@@ -84,7 +84,74 @@ Width = max(min spread, jump / delta max), on the side against the desk, measure
 - **Memory is left out** of a coupon's jump.
 - **The width depends on the solved coupon,** so the digitals solve twice, or three times on an Athena, within 1 % of width.
 
-## Correlation skew
+## Correlation skew: the lambda shift measured on the closes
+
+**The form** (`localcorr.LambdaShift`, [ADR-0027](../docs/architecture/adr/0027-hybrid-models-as-provisions.md)) is rho(X) = C + lambda+ (U - C) + lambda- (I - C), Langnau's family anchored at the measured matrix C. Lambda is a bounded function of the basket's level in standard deviations, zero at the money: lam_dn (1 - e^(-u-/s_dn)) - lam_up (1 - e^(-u+/s_up)).
+- Every value is a convex combination of correlation matrices, so no repair is needed, and each name keeps its local vol law.
+- At lambda 0 the paths are the base's bit for bit, so the provision is a difference on the base's own normals.
+
+**The shape is measured** (`derive/correl_shape.py`, origin `derived`).
+- The method: the correlation of standardised 3-day returns, by bin of the basket's 63-day trailing return in standard deviations, with 21-day block-bootstrap bands.
+- The data: the lake's closes from January 2016 to 30 October 2026.
+
+| Basket | lambda below -1 sd | -1 to -0.25 sd | 0.25 to 1 sd | above 1 sd | Fitted shape |
+|---|---|---|---|---|---|
+| SPX, NDX, RUT | +0.66 [0.51, 0.77] | +0.44 [0.13, 0.61] | -0.06 [-0.12, 0.02] | -0.07 [-0.18, 0.15] | cap 0.76, scale 0.70 sd; up 0.07 |
+| SPX, SX5E | -0.16 [-0.41, 0.07] | -0.06 [-0.14, 0.07] | -0.17 [-0.25, -0.08] | -0.21 [-0.33, -0.06] | no downside; up 0.21, scale 0.4 sd |
+
+A US basket's correlation rises in a fall. A cross-zone pair shows no downside skew in its own trailing return, and decorrelates in rallies. Without enough history the fit on the pseudo-quotes below stays the provision (origin `synthetic`).
+
+**On a worst-of.** A 2-year worst-of Phoenix on SPX, NDX and RUT, on the market of 4 November 2026 at Standard, in % of notional:
+
+| Line | Cost |
+|---|---|
+| Model reserve: SLV (mix 0.5) | +0.849 ± 0.044 |
+| Model reserve: local correlation (the lambda shift) | +0.853 ± 0.069 |
+| Overcorrel skew (the downside cap moved) | +0.013 ± 0.005 |
+
+The bounded shape removes the extrapolation of the pseudo-quote fit below (a weight reaching 1 about 1.1 sd down).
+
+## Issuer callables and stochastic rates
+
+**The issuer's call** ([ADR-0026](../docs/architecture/adr/0026-issuer-calls-by-lsm.md)): a policy fitted by regression on a pilot simulation (polynomials and hinges at the state's deciles), applied out of sample, so the note's value is an upper bound. The Andersen-Broadie dual gives the lower bound.
+
+| Against the PDE | Policy | PDE | Dual gap |
+|---|---|---|---|
+| Callable RC, Black-Scholes | 0.95313 | 0.95309 | 0.9 bp |
+| Callable RC, SPX local vol | 0.95804 | 0.95832 | 2 bp |
+| Callable Phoenix with memory, BS | +1.6 SE | | 6.7 ± 1.0 bp |
+| Callable BRC, daily knock-in, BS | -0.3 SE | | 4.4 ± 0.4 bp |
+
+A cubic in the spot alone missed the callable Phoenix by 7 SE: its continuation has kinks at the coupon and knock-in barriers, which the hinges follow.
+
+**The coupon** is solved by refitting the policy at each pass until it moves by less than 0.1 bp a year: four passes on the callable Phoenix.
+
+**Stochastic rates** ([ADR-0027](../docs/architecture/adr/0027-hybrid-models-as-provisions.md)).
+- The model: a one-factor Hull-White rate beside local vol recalibrated under it.
+- Its parameters from the lake on 4 November 2026: USD sigma 86 bp from the zero rates' daily changes (`derived`); a mean reversion of 3 % (`assumption`); an SPX-rates correlation of +0.10 [0.01, 0.19] over two years (`derived`).
+- Recalibrated, the 5-year vanillas stay within the discretisation's own error. Dupire alone misses them by 40 bp of vol and more.
+
+**A 3-year callable Phoenix on SPX** (quarterly coupons above 70 % with memory, callable at par every quarter from one
+year, a 60 % European knock-in), on the market of 4 November 2026 at Standard, in % of notional:
+
+| Line | Cost |
+|---|---|
+| Base (local vol, its policy) | 96.73 |
+| Model reserve: SLV (mix 0.5) | +0.582 ± 0.048 |
+| Model reserve: stochastic rates | 0: the gap is -0.066 ± 0.012, in the desk's favour |
+| Overvol, overskew | +0.131, +0.121 |
+| Digital overhedges: coupon, final barrier | +0.027, +0.372 |
+| Client price | 98.00 |
+
+The coupon goes from 6.98 % a year on the base to 6.14 % at the client price, solved in four passes.
+
+On a flat test market at 80 bp, the callable Phoenix's gap to local vol is +0.085 % at a correlation of +0.4, and in the desk's favour at 0 and -0.4 (no provision).
+
+On a note that pays on the rates alone, the gap is not a provision: the hybrid is its base. A 5-year note at 4.5 % a year, callable every year from one year:
+- the hybrid gives 99.600 ± 0.005 (Longstaff-Schwartz), against a Hull-White PDE of 99.601;
+- deterministic curves give 100.40, missing 0.80 of the issuer's option on the rates.
+
+## Correlation skew: the pseudo-quotes' fit, without a measured shape
 
 **The form.** Z_i = sqrt(w) Z_0 + sqrt(1 - w) (L z)_i, with w depending on the level of the basket, in its standard deviations. This is the family of Langnau and Reghai; Guyon shows that many local correlations fit a basket smile, so the shape is a choice. On each path the matrix stays valid, and each name keeps its law (tested on closed forms within 4 SE). On one strike, CvC and PvP are the same instrument path by path with the model.
 
@@ -119,3 +186,11 @@ The phoenix of `reports/replay.md`, sold on 14/01/2022 at 3.24 % ± 0.18 p.a. in
 - **The reserve is not repriced** after issue, by design, so the Book's reserve can drift from what the same line would cost today.
 - **The mix band is on single names only** on the screen. On a basket, the table above is from the script.
 - **No hedging simulation** backs the digital limits, or says what an over should be.
+- **The hybrid runs on NumPy only.** The compiled engine does not simulate stochastic rates yet: `auto` falls back and
+  says so in the timings.
+- **The rates model's parameters are not quotes.** Hull-White's volatility is history (`derived`), its mean reversion an
+  assumption, and no swaption or cap prices check them. The correlation's sign has changed over the years (about +0.36
+  in 2015-19, -0.13 in 2022-23), so the provision moves with the window.
+- **A cross-zone basket gets no downside skew** from its own trailing return. The members' implied skew, which would
+  floor it, is not read yet.
+- **A replayed issuer callable is never called** unless its trade records the call (Trading › Calls).

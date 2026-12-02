@@ -163,3 +163,14 @@ def test_the_book_values_a_note_on_the_rates_alone_on_its_quote_s_base():
     others, alone = split_rates([Position("rc", rc), Position("note", note)])
     assert [p.name for p in others] == ["rc"] and [p.name for p in alone] == ["note"]
     assert Book([Position("rc", rc), Position("note", note)]).price(ctx, n_paths=2_000).model == "lv"
+
+
+def test_the_mean_reversion_is_the_cost_table_s_on_an_issuer_callable_only():
+    """The rates model's assumed mean reversion sits in the cost table (signed, versioned with it), on the issuer
+    callables' sheets only, and reaches the desk's inputs."""
+    from optlab.structured.defaults import parameters, resolve
+
+    assert "rates_mean_reversion" in [f.name for f in parameters(preset("callable_phoenix"))]
+    assert "rates_mean_reversion" not in [f.name for f in parameters(preset("phoenix"))]
+    assert resolve(None, preset("callable_phoenix")).inputs().rates_mean_reversion == pytest.approx(0.03)
+    assert resolve(None, preset("phoenix")).inputs().rates_mean_reversion is None

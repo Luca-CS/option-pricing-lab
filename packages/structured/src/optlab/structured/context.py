@@ -126,7 +126,7 @@ class PricingContext:
         band = next((h for h in LEVERAGE_HORIZONS if h >= horizon - 1e-9), max(horizon, LEVERAGE_HORIZONS[-1]))
         return self.slv_at_mix(self.slv.mix if same or mix is None else mix, band)
 
-    def rates_model(self, horizon: float = 1.0, n_particles: int = 100_000, seed: int = 2026):
+    def rates_model(self, horizon: float = 1.0, n_particles: int = 100_000, seed: int = 2026, a: float | None = None):
         """The hybrid: local vol recalibrated under a Hull-White rate (core.rates_lv, cached per parameters and
         horizon band), or None when the market holds no rates model."""
         if not self.rates:
@@ -136,7 +136,7 @@ class PricingContext:
 
         p = self.rates
         n_particles = int(p.get("particles", n_particles))
-        hw = HullWhite1F(float(p["a"]), float(p["sigma"]))
+        hw = HullWhite1F(float(a if a is not None else p["a"]), float(p["sigma"]))
         band = next((h for h in LEVERAGE_HORIZONS if h >= horizon - 1e-9), max(horizon, LEVERAGE_HORIZONS[-1]))
         key = (hw.a, hw.sigma, float(p["rho"]), round(float(band), 6), n_particles, seed)
         if key not in self.rates_cache:
