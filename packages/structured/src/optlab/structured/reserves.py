@@ -59,6 +59,8 @@ def remaining(trade, day, ended=None) -> dict | None:
     sheet = trade.term_sheet()
     N = float(sheet.get("general.notional")) if sheet is not None else 100.0
     size = abs(trade.quantity) * N / 100.0
+    if ended is None and sheet is not None:  # the issuer's call, from the day its notice was given
+        ended = sheet.get("issuer_call.notice_given")
     left = 0.0 if trade.status in ("called", "matured", "cancelled") else fraction_left(r, day, ended)
     return {
         "amount": size * r["total"] * left,

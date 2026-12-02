@@ -27,6 +27,7 @@ class Field:
     minimum: float | None = None
     maximum: float | None = None
     derived: bool = False  # read-only, computed from other fields
+    life: bool = False  # written by the trade's life, never by a form: accepted in a sheet, left out of describe()
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class Section:
         return next(f for f in self.fields if f.name == name)
 
 
+NOTICE_MAX = 18  # business days of notice per month between two issuer's calls: less than the shortest month has
 LEVEL_MAX = 3.0  # levels are fractions of the initial fixing: 3.0 = 300 %
 FRACTIONS = "levels and rates are fractions: 0.6 = 60 %, 0.08 = 8 % p.a."
 
@@ -211,6 +213,7 @@ SECTIONS = {
                     maximum=LEVEL_MAX,
                 ),
                 Field("notice_days", "int", 5, "Notice", "business days", minimum=0, maximum=30),
+                Field("notice_given", "date", None, "Notice of the call given on (none: not called)", life=True),
             ),
         ),
         Section(
@@ -711,6 +714,12 @@ class TermSheet:
                 )
             if m % freq:
                 raise TermSheetError(f"the maturity ({m} months) must be a multiple of the call frequency ({freq})")
+            notice = self.get("issuer_call.notice_days")
+            if notice > NOTICE_MAX * freq:  # a call's notice would fall before the previous call date
+                raise TermSheetError(
+                    f"issuer_call.notice_days = {notice} is longer than the call period: at most {NOTICE_MAX} business "
+                    f"days per month between two calls ({freq})"
+                )
         if self.mask.name == "autocall":
             n_calls = m // self.get("autocall.frequency_months")
             if self.get("autocall.first_call") > n_calls:
@@ -873,7 +882,7 @@ def describe(mask: str, sheet: TermSheet | None = None) -> dict:
         fields = []
         for f in SECTIONS[s].fields:
             path = f"{s}.{f.name}"
-            if not sheet.visible(path):
+            if f.life or not sheet.visible(path):
                 continue
             fields.append(
                 {

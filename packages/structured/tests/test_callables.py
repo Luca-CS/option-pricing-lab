@@ -2,14 +2,17 @@
 refitting the policy, and the compiled products against the PDE with memory and knock-in layers (4 SE plus the
 policy's bias)."""
 
+import datetime as dt
+
 import numpy as np
 import pytest
-from _callable_refs import callable_layers
+from _callable_refs import callable_layers, callable_note
 from _structured_refs import FLAT, VOL, Q, R, flat_context
 
 from optlab.core import BlackScholesModel
 from optlab.structured.compiler import compile_sheet
 from optlab.structured.costs import CostInputs
+from optlab.structured.lifecycle import events
 from optlab.structured.presets import preset
 from optlab.structured.pricer import price_many
 from optlab.structured.profile import profile
@@ -168,3 +171,128 @@ def test_the_desk_price_of_a_callable_refits_each_line_at_the_solved_coupon():
     assert abs(desk.call_passes[-1] - desk.call_passes[-2]) < 1e-5 * 0.25
     assert abs(desk.final_price - 98.0) < 1e-6
     assert any(line.key == "vol" for line in desk.lines)
+
+
+# --- a running note ---
+
+STRIKE = "2026-01-15"
+
+
+def _running(notice, **changes):
+    return preset(
+        "callable_reverse_convertible",
+        **{
+            "general.strike_date": STRIKE,
+            "coupon.rate": 0.12,
+            "issuer_call.first_call_months": 3,
+            "issuer_call.notice_days": notice,
+            "wrapper.solve": "upfront",
+            **changes,
+        },
+    )
+
+
+def _fixings(until, level=100.0, start=STRIKE):
+    first, last = dt.date.fromisoformat(start), dt.date.fromisoformat(until)
+    return {"SPX": {(first + dt.timedelta(days=i)).isoformat(): level for i in range((last - first).days + 1)}}
+
+
+def _value(sheet, valuation, fixings=None, n_paths=40_000, **kwargs):
+    product = compile_sheet(sheet, valuation)
+    (r,) = price_many(
+        product.program,
+        BlackScholesModel(VOL),
+        FLAT,
+        [{}],
+        n_paths=n_paths,
+        seed=5,
+        valuation=product.valuation,
+        calendar=product.calendar,
+        fixings=fixings,
+        **kwargs,
+    )
+    return r, product
+
+
+def test_a_running_callable_without_notice_against_the_pde():
+    """Valued past two call dates, the spot at its strike: the PDE of what is left, the calls that lapsed gone."""
+    valuation = "2026-10-27"
+    r, product = _value(_running(0), valuation, _fixings(valuation), n_paths=100_000)
+    tl = times_of(product)
+    left = [(round(float(t), 9), round(float(p), 9)) for t, p in zip(tl.event_times, tl.pay_times) if t > 0]
+    last, pay_last = left[-1]
+    # paid five business days after the observation: the flow's value at its observation
+    late = [np.exp(-R * (p - t)) for t, p in left]
+    ref = callable_note(
+        lambda perf: np.exp(-R * (pay_last - last)) * np.minimum(perf, 1.0),
+        last,
+        [(t, 0.03 * f) for (t, _), f in zip(left, late)],
+        [(t, f) for (t, _), f in zip(left[:-1], late)],
+        r=R,
+        q=Q,
+        vol=VOL,
+    )
+    assert abs(r.price - 100 * ref) < 4 * r.stderr + BIAS, (r.price, 100 * ref, r.stderr)
+
+
+def test_a_running_callable_is_the_fresh_note_of_what_is_left():
+    """On a call date whose notice lapsed, the spot at its strike: the fresh note of the remaining dates, number for
+    number, and the coupon of the day, still to be paid."""
+    valuation = "2026-10-15"
+    running, product = _value(_running(5), valuation, _fixings(valuation))
+    fresh, _ = _value(_running(5, **{"general.strike_date": valuation, "general.maturity_months": 15}), valuation)
+    assert product.program.has_issuer_call
+    coupon = 3.0 * np.exp(-R * 7 / 365)  # five business days from a Thursday
+    assert running.price == pytest.approx(fresh.price + coupon, abs=1e-6)
+
+
+def test_the_call_of_the_day_is_still_open():
+    """On the notice date the issuer has the close to decide: the call is in, and lapses the day after."""
+    sheet = _running(5)
+    for day, calls in (("2026-07-08", 6), ("2026-07-09", 5)):  # the notice of the call of 15 July
+        assert compile_sheet(sheet, day).script.count("call pay") == calls
+
+
+def test_a_called_note_is_worth_its_redemption_until_it_is_paid():
+    sheet = _running(5, **{"issuer_call.notice_given": "2026-07-01"})
+    before, product = _value(sheet, "2026-06-30", _fixings("2026-06-30"))
+    assert product.program.has_issuer_call  # the day before the notice, nobody knows
+    assert before.price == _value(_running(5), "2026-06-30", _fixings("2026-06-30"))[0].price
+    for day, flow in (("2026-07-01", 21), ("2026-07-20", 2)):  # paid on 22 July, five business days after 15 July
+        r, product = _value(sheet, day, _fixings(day))
+        assert not product.program.has_issuer_call
+        assert r.price == pytest.approx(103.0 * np.exp(-R * flow / 365), abs=1e-6)
+    assert _value(sheet, "2026-12-01", _fixings("2026-12-01"))[0].price == 0.0
+    past = [(e.date.isoformat(), e.kind, e.amount) for e in events(sheet, _fixings("2026-12-01"), "2026-12-01")]
+    assert past == [
+        ("2026-04-15", "coupon_paid", 3.0),
+        ("2026-07-15", "coupon_paid", 3.0),
+        ("2026-07-15", "called", 100.0),
+    ]
+
+
+def test_a_called_snowball_pays_its_coupons_since_the_issue():
+    sheet = preset(
+        "callable_reverse_convertible",
+        **{
+            "general.strike_date": STRIKE,
+            "coupon.type": "snowball",
+            "coupon.rate": 0.12,
+            "issuer_call.frequency_months": 3,
+            "issuer_call.notice_given": "2026-07-01",
+            "wrapper.solve": "upfront",
+        },
+    )
+    r, _ = _value(sheet, "2026-07-01", _fixings("2026-07-01"))
+    assert r.price == pytest.approx(106.0 * np.exp(-R * 21 / 365), abs=1e-6)
+
+
+def test_a_notice_longer_than_the_call_period_is_refused():
+    with pytest.raises(TermSheetError, match="longer than the call period"):
+        _running(19, **{"coupon.frequency_months": 1})
+    _running(30)  # a quarter holds it
+
+
+def test_the_notice_given_is_not_a_form_field():
+    fields = [f["name"] for s in describe("callable")["sections"] for f in s["fields"]]
+    assert "notice_days" in fields and "notice_given" not in fields

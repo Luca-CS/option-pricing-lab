@@ -32,6 +32,12 @@ random numbers had to stay as they are, and a script without a call had to keep 
   note's value is an upper bound of its value under the optimal call. The pilot's own value, biased the other way, is kept beside it.
 - **Frozen for the risk.** A run's spot bumps keep the base's policy. A caller passes a result's policy to keep it for
   any other bump (the envelope theorem: the policy's first-order change is worth nothing, and common random numbers keep the Greeks smooth).
+- **A running product.** A call whose notice date is past was not given, the product being alive:
+  - The compiler leaves the lapsed calls of a term sheet out, and a raw script's past call has no rule. The notice date itself is still open, until the close.
+  - The call the issuer gave is a fact of the sheet (`issuer_call.notice_given`): from that day, the note is worth the redemption it is owed, until it is paid.
+    The day before, nobody knows, so a market of the past does not see the call.
+  - The rules are kept by call date, not by position. A book rolled over a notice date keeps the call open from the date it was rolled from,
+    decided by the base's policy on the frozen spot, so a theta holds no lapsed option.
 - **The dual bound, on request.** Andersen-Broadie's lower bound, from inner continuations branched at each call date
   from each outer path's history, so any path dependence of the script is kept. It is computed on a single name, under a model without a variance process. Its gap to
   the policy's value is what the policy may leave to the issuer, a reserve candidate.
