@@ -47,7 +47,7 @@ from optlab.structured.compiler import compile_sheet
 from optlab.structured.defaults import STARTING, merged, parameters, resolve, validate_table
 from optlab.structured.lifecycle import events
 from optlab.structured.multiasset import BasketContext
-from optlab.structured.portfolio import Book
+from optlab.structured.portfolio import Book, split_rates
 from optlab.structured.pricer import price
 from optlab.structured.reserves import frozen, remaining
 from optlab.structured.schema import SECTIONS, json_schema
@@ -1110,28 +1110,17 @@ class Desk:
         """The stochastic rates model of a name on a market's date, from the lake (cached): Hull-White's volatility
         from its currency's zero rates, the mean reversion assumed, the equity-rate correlation; None when the lake
         holds too little."""
-        from optlab.marketdata.derive.rates_model import hw_estimate, rate_correlation
+        from optlab.marketdata.derive.rates_model import rates_model
 
         info = _BY_ID.get(name)
         currency = ctx.payment_currency or (info.currency if info is not None else "USD")
         key = (name, currency, ctx.valuation)
         if key not in self._rates_models:
             try:
-                hw = hw_estimate(self.lake, currency, ctx.valuation)
-                rho = rate_correlation(self.lake, name, currency, ctx.valuation)
+                self._rates_models[key] = rates_model(self.lake, name, currency, ctx.valuation)
             except (KeyError, ValueError) as e:
                 LOG.info("no rates model for %s in %s on %s: %s", name, currency, ctx.valuation, e)
                 self._rates_models[key] = None
-            else:
-                self._rates_models[key] = {
-                    "currency": currency,
-                    "sigma": hw["sigma"],
-                    "a": hw["a"],
-                    "rho": rho["rho"],
-                    "band": rho["band"],
-                    "window": hw["window"],
-                    "origin": {"sigma": "derived", "a": "assumption", "rho": "derived"},
-                }
         return self._rates_models[key]
 
     def quote(self, body: dict) -> dict:
@@ -1347,7 +1336,8 @@ class Desk:
     def book_groups(self, ctx: PricingContext, trades: list, f: Frozen, include_simulated: bool = False) -> list[tuple]:
         """The live trades of a frozen book in independent groups, each on its own shared simulation: one per single
         name and payment currency, on that name's market, then the worst-ofs of each payment currency under the basket
-        context. The groups use different seeds, so their errors add in quadrature; a group of instruments only takes
+        context, then the notes on the rates alone, on their name's market with its stochastic rates (their quote's base,
+        ADR-0027). The groups use different seeds, so their errors add in quadrature; a group of instruments only takes
         no seed of the sequence, so hedges never move the notes' numbers. A group is (label, book, context, what the
         page shows of its markets, seed, its one name or None for a basket); the book's valuation and the risk engine
         read the same ones."""
@@ -1355,6 +1345,7 @@ class Desk:
         if not singles and not baskets:
             raise ApiError("no live trade in the book", 422)
         groups: list[tuple] = []
+        on_rates: list[tuple] = []
         seeds = 0
         key = lambda x: (x[0][0] != ctx.underlying, x[0][0], str(x[0][1]))  # noqa: E731
         for (name, pay), positions in sorted(singles.items(), key=key):
@@ -1362,6 +1353,14 @@ class Desk:
             if gctx.underlying != name:
                 held = ", ".join(p.name for p in positions)
                 raise ApiError(f"{held}: no market of {name} on {ctx.valuation}, from the lake or in use", 422)
+            positions, alone = split_rates(positions)
+            rates = self.rates_model(name, gctx) if alone else None
+            if alone and rates is not None:
+                on_rates.append((name, pay, alone, dataclasses.replace(gctx, rates=rates), shown))
+                if not positions:
+                    continue
+            else:
+                positions += alone
             book = Book(positions)
             if book.linear_positions:
                 book.linear = self.hedges.linear_env([name], gctx, f.costs)
@@ -1371,6 +1370,10 @@ class Desk:
             bctx, shown = self._basket_ctx(names, f.basket, ctx=ctx, payment=pay)
             label = "worst-of" if len(baskets) == 1 else f"worst-of ({pay})"
             groups.append((label, Book(positions), bctx, shown, DEFAULT_SEED + seeds, None))
+            seeds += 1
+        for name, pay, alone, gctx, shown in on_rates:
+            label = f"{name} rates ({pay})" if self._quanto(name, pay) else f"{name} rates"
+            groups.append((label, Book(alone), gctx, shown, DEFAULT_SEED + seeds, name))
             seeds += 1
         return groups
 

@@ -69,6 +69,22 @@ def hw_estimate(lake: Lake, currency: str, day, window: int = WINDOW, a: float =
     }
 
 
+def rates_model(lake: Lake, name: str, currency: str, day) -> dict:
+    """The stochastic rates model's parameters for a name paying in a currency, as a context holds them (`ctx.rates`),
+    with their origins. Refused (KeyError, ValueError) when the lake holds too little."""
+    hw = hw_estimate(lake, currency, day)
+    rho = rate_correlation(lake, name, currency, day)
+    return {
+        "currency": currency,
+        "sigma": hw["sigma"],
+        "a": hw["a"],
+        "rho": rho["rho"],
+        "band": rho["band"],
+        "window": hw["window"],
+        "origin": {"sigma": "derived", "a": "assumption", "rho": "derived"},
+    }
+
+
 def rate_correlation(lake: Lake, name: str, currency: str, day, window: int = WINDOW) -> dict:
     """The correlation of the name's daily log returns with the two-year zero rate's daily changes, with its band
     (Fisher's z, two standard errors)."""

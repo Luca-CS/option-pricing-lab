@@ -49,7 +49,7 @@ from optlab.structured.calendars import CALENDARS
 from optlab.structured.hedges import LinearEnv, SpreadCurve
 from optlab.structured.hedges.instruments import BANK, home
 from optlab.structured.multiasset import BasketContext
-from optlab.structured.portfolio import Book
+from optlab.structured.portfolio import Book, split_rates
 from optlab.structured.reserves import remaining
 
 STEPS = ("time", "spot", "vol", "skew", "rates", "dividends", "corr", "fx")
@@ -121,6 +121,16 @@ def _linear_env(lake, day, scales: dict, swap_spreads: dict | None) -> LinearEnv
     return LinearEnv(dict(scales), {BANK: curve}, dict(swap_spreads or {}))
 
 
+def _rates(lake, name: str, ctx, day) -> dict | None:
+    """The name's stochastic rates model on the day, None when the lake holds too little history."""
+    from optlab.marketdata.derive.rates_model import rates_model
+
+    try:
+        return rates_model(lake, name, context_currency(ctx), day)
+    except KeyError, ValueError:
+        return None
+
+
 def book_at(lake, trades, day, layer: str | None = "reconstructed", swap_spreads: dict | None = None) -> BookDay:
     """The book of a date on the lake's market of that date."""
     from optlab.marketdata.pit import basket_at, context_at
@@ -139,7 +149,7 @@ def book_at(lake, trades, day, layer: str | None = "reconstructed", swap_spreads
             baskets.setdefault(pay, []).append(t)
         else:
             singles.setdefault((sheet.underlyings[0], pay), []).append(t)
-    groups, scales, fixings, prov = [], {}, {}, {}
+    groups, on_rates, scales, fixings, prov = [], [], {}, {}, {}
 
     def positions(ts, scale_of):
         out = []
@@ -158,7 +168,18 @@ def book_at(lake, trades, day, layer: str | None = "reconstructed", swap_spreads
         scales[name] = snap.spot_scale
         prov[name] = snap.provenance
         label = name if pay in (None, ctx.payment_currency) else f"{name} ({pay})"
-        book = Book(positions(ts, {name: snap.spot_scale}))
+        held, alone = split_rates(positions(ts, {name: snap.spot_scale}))
+        rates = _rates(lake, name, ctx, day) if alone else None
+        if alone and rates is not None:  # the notes on the rates alone, on their quote's base (ADR-0027)
+            rates_label = label.replace(name, f"{name} rates", 1)
+            on_rates.append(
+                RiskGroup(rates_label, Book(alone), dataclasses.replace(ctx, rates=rates), group_seed(rates_label))
+            )
+            if not held:
+                continue
+        else:
+            held += alone
+        book = Book(held)
         if book.linear_positions:
             book.linear = _linear_env(lake, day, {name: snap.spot_scale}, swap_spreads)
         groups.append(RiskGroup(label, book, ctx, group_seed(label)))
@@ -172,7 +193,7 @@ def book_at(lake, trades, day, layer: str | None = "reconstructed", swap_spreads
         label = "worst-of" if len(baskets) == 1 else f"worst-of ({pay})"
         groups.append(RiskGroup(label, Book(positions(ts, sc)), ctx, group_seed(label)))
         prov[label] = {"correlation": meta}
-    return BookDay(day, groups, scales, {t.trade_id: t for t in live}, fixings, prov)
+    return BookDay(day, groups + on_rates, scales, {t.trade_id: t for t in live}, fixings, prov)
 
 
 # --- EOD run ---
@@ -500,6 +521,7 @@ def end_context(lake, ga: RiskGroup, bda: BookDay, bdb: BookDay, b: dt.date, lay
             scale_b = {n: s.spot_scale for n, s in snaps.items()}
         else:
             gb_ctx, snap = context_at(lake, names[0], b, layer=layer, payment=ctx.payment_currency)
+            gb_ctx = dataclasses.replace(gb_ctx, rates=ctx.rates)
             scale_b = {names[0]: snap.spot_scale}
     else:
         gb_ctx = gb.ctx

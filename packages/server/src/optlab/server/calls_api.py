@@ -27,6 +27,7 @@ from optlab.structured.compiler import compile_sheet
 from optlab.structured.context import PricingContext
 from optlab.structured.exercise import at_call, next_calls
 from optlab.structured.multiasset import BasketContext
+from optlab.structured.portfolio import on_rates_alone
 from optlab.structured.pricer import price_many
 from optlab.structured.quote import wrapper
 from optlab.structured.script.timeline import Clock, build_timeline
@@ -127,7 +128,9 @@ class CallsApi:
         if isinstance(qctx, BasketContext):
             model = qctx.model("lv", T, list(sheet.underlyings))
         else:
-            model = qctx.model("lv", T)
+            rates = desk.rates_model(qctx.underlying, qctx) if on_rates_alone(sheet) else None
+            # a note on the rates alone: on the stochastic rates, its quote's and its book's base (ADR-0027)
+            model = dataclasses.replace(qctx, rates=rates).model("hybrid", T) if rates else qctx.model("lv", T)
         fmt = wrapper(sheet, product)
         fixings = f.fixings_by_date()
         runs = {}

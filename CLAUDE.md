@@ -195,7 +195,8 @@ package's internals in `docs/architecture/library.md`, the decisions in `docs/ar
   `backups.py` the copies of the database and of the lake and their checked restoration, `demo.py` the demo data folder
   (synthetic lake, simulated calibration, a small book: `optlab serve --demo-data`); operations in `docs/architecture/operations.md`.
   Every name is on its own market: the one in use for its name, else the lake's at the same date (`marketdata/names.py`), else flat
-  inputs (what is typed in the Market screen wins). The book is valued in independent groups (one per single name, the worst-ofs).
+  inputs (what is typed in the Market screen wins). The book is valued in independent groups (one per single name, the worst-ofs,
+  the notes on the rates alone).
   Each job freezes the desk's state when submitted, so a snapshot switch never changes
   a run in progress, and a restart forgets no job (a job a crash interrupted ends `error`, never resumed).
 - **`optlab.marketdata`**: `lake.py` (raw manifest, append-only Parquet with `origin` on every row, idempotent and bitemporal loads, DuckDB
