@@ -28,7 +28,7 @@ CALLABLES = (
     "callable_phoenix",
     "callable_fixed_coupon_note",
 )
-BIAS = 0.10  # % of notional: the policy's bias allowed on top of 4 SE
+BIAS = 0.05  # % of notional: the policy's bias allowed on top of 4 SE
 
 
 def times_of(product):
