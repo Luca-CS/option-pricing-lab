@@ -28,6 +28,8 @@ These two risks needed models of their own, measured the same way, without movin
   - The mean reversion is 3 % (`assumption`: history gives no positive estimate).
   - The equity-rate correlation comes from the same window (`derived`, with its band).
   - The line's origin is the weakest of these, `assumption`.
+  - The correlation's sign is unstable from one window to the next. Its move of 0.3 against the desk is measured on each product
+    (`rates_corr`) and shown beside the reserve, at no cost in the price.
 - **Rate-driven callables.** A fixed-coupon note's call depends on the rates alone: under deterministic curves its
   issuer option is the immediate call or nothing. Its gap to the hybrid is always in the desk's favour when it sells,
   and the hybrid prices it (the base for that class). Equity callables keep local vol as their base.
@@ -59,7 +61,6 @@ These two risks needed models of their own, measured the same way, without movin
 
 - The hybrid runs on NumPy: no native port. The risk engine has no rates-model or correlation-model measure of its own.
 - The issuer's discounting is the sheet's flat spread on every note, not a curve by tenor.
-- The equity-rate correlation is the estimate alone: its band is kept beside it, and no line moves it in the quote.
 - The stochastic rates reserve is measured on one name; a basket has none.
 - A cross-zone basket has no floor from its members' implied skew: its measured shape may have no downside.
 
