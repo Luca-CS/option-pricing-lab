@@ -44,7 +44,7 @@ function CallButton({ review }: { review: Review }) {
         }),
       ),
     onSuccess: () => {
-      notifications.show({ message: `${review.trade_id} called on ${formatDate(review.call_date)}` });
+      notifications.show({ message: `${review.trade_id}: notice given for ${formatDate(review.call_date)}` });
       void queries.invalidateQueries({ queryKey: ["calls"] });
       void queries.invalidateQueries({ queryKey: ["trades"] });
     },
@@ -58,7 +58,8 @@ function CallButton({ review }: { review: Review }) {
       onClick={() =>
         modals.openConfirmModal({
           title: `Call ${review.trade_id} on ${formatDate(review.call_date)}?`,
-          children: "The note is redeemed at its call price on that date: the trade ends, called.",
+          children:
+            "The notice is recorded today: the note is redeemed at its call price on that date, and stays in the book until it is paid.",
           labels: { confirm: "Call", cancel: "Not now" },
           onConfirm: () => call.mutate(),
         })
@@ -140,7 +141,7 @@ export default function Calls() {
         </Panel>
         <Panel
           title="Review"
-          hint="each note going on and called at its next date, on the same random numbers: the issuer calls when it pays less"
+          hint="each note going on and called at its next date, seen from today on the same random numbers: the issuer calls when it pays less"
         >
           <Stack gap="sm">
             <Group justify="flex-end">

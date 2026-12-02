@@ -19,5 +19,5 @@ test("the trader reads the calls to come, reviews them and calls a note", async 
   await accessible(page);
   await review.getByRole("button", { name: "Call" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Call" }).click();
-  await expect(page.getByText(/DEMO-07 called on/)).toBeVisible();
+  await expect(page.getByText(/DEMO-07: notice given for/)).toBeVisible();
 });
