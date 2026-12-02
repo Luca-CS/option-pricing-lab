@@ -264,15 +264,16 @@ class Evaluator:
         self._check_defined(~np.isfinite(amount) & (w != 0), s.line, "the call amount is not finite")
         names = self.program.states or self.program.underlying_names
         cols = [np.broadcast_to(np.asarray(self.expr(Name(x)), dtype=float), (n,)) for x in names]
-        if self.rates is not None and self.t_obs > 0:  # under stochastic rates the rate factor is part of the state
-            cols.append(self.rates.x[:, self.rates._j(self.t_obs)])
+        if self.rates is not None:  # under stochastic rates the rate factor is part of the state (0 today)
+            cols.append(self.rates.x[:, self.rates._j(self.t_obs)] if self.t_obs > 0 else np.zeros(n))
         state = np.stack(cols, axis=1)
 
         def full(v):
             return np.broadcast_to(np.asarray(v, dtype=float), (n,))
 
+        when = self.program.events[self.k].when.value
         self.out.exercise.calls[self.k] = CallRecord(
-            self.k, self.t_pay, full(m), full(self.out.alive), full(amount), state
+            self.k, self.t_pay, full(m), full(self.out.alive), full(amount), state, when, float(self.t_obs)
         )
         self.after_call = True
 

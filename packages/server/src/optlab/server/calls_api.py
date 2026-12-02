@@ -3,9 +3,12 @@ market in use, and the call itself, recorded on the trade.
 
 A review prices the note twice on the same random numbers: the next call left out (the note goes on, its later
 calls on the policy fitted for them) and exercised (the call amount paid as the redemption). Both carry the same flows
-before the call, so the issuer calls when the note is worth more going on than called: it pays less by calling. A
-difference inside two standard errors is said to be close. Each branch's delta (per 1 % of the spot) is the hedge it
-leaves.
+before the call, so the issuer calls when the note is worth more going on than called: it pays less by calling. Both are
+seen from the valuation date: before the notice date, the decision may still change. A difference inside two standard
+errors is said to be close. Each branch's delta (per 1 % of the spot) is the hedge it leaves.
+
+A call given is a fact of the note: its sheet keeps the date of the notice (`issuer_call.notice_given`) and the note stays
+live, in the book, the risk and the P&L, worth its redemption until the payment.
 """
 
 from __future__ import annotations
@@ -44,6 +47,8 @@ class CallsApi:
         for t in self.desk.repo.trades():
             sheet = t.term_sheet()
             if t.status != "live" or sheet is None or sheet.mask.name != "callable":
+                continue
+            if sheet.get("issuer_call.notice_given") is not None:
                 continue
             if trade_ids and t.trade_id not in trade_ids:
                 continue
@@ -172,21 +177,45 @@ class CallsApi:
         }
 
     def call(self, trade_id: str, body: dict) -> dict:
-        """The issuer's call of a note at its next call date, recorded: status called, the amount kept on the trade."""
+        """The issuer's call of a note at its next call date: the notice, given on the valuation date, recorded in the
+        note's sheet (its redemption stays in the book until paid), and the call's terms kept on the trade."""
         desk = self.desk
         t = desk.repo.trade(trade_id)
         sheet = t.term_sheet()
         if t.status != "live" or sheet is None or sheet.mask.name != "callable":
             raise ApiError(f"{trade_id} is not a live issuer callable", 409)
+        if sheet.get("issuer_call.notice_given") is not None:
+            raise ApiError(
+                f"{trade_id} is already called: notice given on {sheet.get('issuer_call.notice_given')}", 409
+            )
         row = self._row(t, desk.ctx.valuation)
         if row is None:
             raise ApiError(f"{trade_id} has no call date to come", 409)
         if body.get("call_date") and body["call_date"] != row["call_date"]:
             raise ApiError(f"{trade_id}'s next call date is {row['call_date']}, not {body['call_date']}", 422)
-        amount = t.quantity * row["notional"] * row["call_price"]
-        call = {"date": row["call_date"], "pay_date": row["pay_date"], "price": row["call_price"], "amount": amount}
-        product = {**t.product, "issuer_call": call}
-        return trade_json(desk.repo.save_trade(dataclasses.replace(t, status="called", product=product)))
+        notice = desk.ctx.valuation
+        called = sheet.replace(**{"issuer_call.notice_given": notice})
+        call = {
+            "notice": notice.isoformat(),
+            "date": row["call_date"],
+            "pay_date": row["pay_date"],
+            "price": row["call_price"],
+            "amount": t.quantity * _redeemed(sheet, row["calls_left"]),
+        }
+        product = {**t.product, "term_sheet": called.to_dict(json_safe=True), "issuer_call": call}
+        return trade_json(desk.repo.save_trade(dataclasses.replace(t, product=product)))
+
+
+def _redeemed(sheet, calls_left: int) -> float:
+    """What one unit of a note pays as its redemption at its next call (a snowball's, with its coupons since the issue)."""
+    accrued = 0.0
+    if sheet.get("coupon.type") == "snowball":
+        freq = sheet.get("issuer_call.frequency_months")
+        period = (
+            sheet.get("general.maturity_months") // freq - calls_left
+        )  # the last call is a period before the maturity
+        accrued = sheet.get("coupon.rate") * freq / 12 * period
+    return float(sheet.get("general.notional") * (sheet.get("issuer_call.call_price") + accrued))
 
 
 register("call_review", lambda desk, p, f: desk.calls.run_review(p, f))

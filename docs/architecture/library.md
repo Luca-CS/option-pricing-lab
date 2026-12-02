@@ -96,7 +96,9 @@ Three layers.
   `callable_phoenix`, `callable_fixed_coupon_note`). The issuer may call on every coupon date after the non-call period,
   at the call price (the period's coupon paid besides; a snowball's accrued coupon added to it). The decision is taken
   `notice_days` business days before the call date, on what the script records there: the performance, the missed
-  coupons with memory, and whether a daily knock-in barrier has already been breached.
+  coupons with memory, and whether a daily knock-in barrier has already been breached. On a running note, the calls
+  whose notice date is past lapsed. `issuer_call.notice_given`, written by the desk's call and in no form, ends the note at
+  the first call still open on that date.
 - **Variance and volatility swaps** (`varswap.py`), plain or in a corridor: the swap pays its vega notional times
   (sigma^2 - K^2) / 2K (capped) or (sigma - K). The quote solves the fair strike (in variance for a var swap) on the
   base's paths and shows it in vol, beside the log-contract replication on the smile (model-free, continuous

@@ -77,7 +77,8 @@ def events(product, fixings: dict, upto, calendar=None, trade_id: str = "") -> l
             result.append(Event(trade_id, day, "called", float(red[0]) if red is not None else None, pay_day))
         if final and k == len(kept) - 1:
             red = out.flows.get((t_pay, "redemption"))
-            if red is not None and _alive_before(out, k):
+            called = float(np.asarray(out.terminated[k]).reshape(-1)[0]) > 0  # the issuer's call is its last event
+            if red is not None and _alive_before(out, k) and not called:
                 amount = float(red[0])
                 if product.get("wrapper.format") == "swap":  # a swap settles its payoff: the notional is taken back
                     paid = sum(float(np.asarray(f).reshape(-1)[0]) for (t, _), f in out.flows.items() if t == t_pay)
@@ -130,14 +131,15 @@ def _knock_in(sheet: TermSheet, fixings: dict, upto: dt.date, compiled, final: b
         return None
     barrier, strike = sheet.get("downside.barrier"), compiled.strike_date
     names = sheet.underlyings
+    end = as_date(compiled.program.events[-1].when.value)  # the maturity, or the issuer's call of a note called
     initial = {n: fixings[n][_key(fixings[n], strike)] for n in names}
     if sheet.get("downside.observation") == "daily":
-        for day in compiled.calendar.business_days(strike, min(upto, compiled.maturity)):
+        for day in compiled.calendar.business_days(strike, min(upto, end)):
             perf = min(fixings[n][_key(fixings[n], day)] / initial[n] for n in names)
             if perf < barrier:
                 return day
         return None
-    if final:
+    if final and end == compiled.maturity:
         perf = min(fixings[n][_key(fixings[n], compiled.maturity)] / initial[n] for n in names)
         return compiled.maturity if perf < barrier else None
     return None

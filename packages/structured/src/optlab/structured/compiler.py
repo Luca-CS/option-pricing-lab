@@ -34,7 +34,7 @@ class CompiledProduct:
         return cpn / self.coupon_scale
 
 
-def _observations(sheet: TermSheet, strike: dt.date, cal):
+def _observations(sheet: TermSheet, strike: dt.date, cal, valuation: dt.date, open_from: dt.date):
     """Observation dates with their roles: coupon date, call index (0 for the first call date) and payment."""
     months, conv, lag = (
         sheet.get("general.maturity_months"),
@@ -51,25 +51,40 @@ def _observations(sheet: TermSheet, strike: dt.date, cal):
         for j, (o, p) in enumerate(calls[first - 1 : -1]):
             obs.setdefault(o, {"pay": p})["call"] = j
             obs[o]["period"] = first + j
-    if sheet.mask.name == "callable":
-        _issuer_calls(sheet, strike, months, conv, lag, cal, obs)
     maturity = cal.adjust(add_months(strike, months), conv)
+    if sheet.mask.name == "callable":
+        called = _issuer_calls(sheet, strike, months, conv, lag, cal, obs, valuation, open_from)
+        if called is not None:  # the note ends there: nothing is observed after it
+            return {o: role for o, role in sorted(obs.items()) if o <= called}, maturity
     obs.setdefault(maturity, {"pay": cal.add_business_days(maturity, lag)})["final"] = True
     return dict(sorted(obs.items())), maturity
 
 
-def _issuer_calls(sheet: TermSheet, strike, months: int, conv, lag: int, cal, obs: dict) -> None:
+def _issuer_calls(sheet: TermSheet, strike, months: int, conv, lag: int, cal, obs: dict, valuation, open_from):
     """The issuer's call dates (every coupon date from the non-call period, the snowball's own frequency), each with
-    its period, and its notice date `notice_days` business days before (the date the issuer decides on)."""
+    its period, and its notice date `notice_days` business days before (the date the issuer decides on).
+
+    On a running note, a call whose notice date is before `open_from` (the valuation date) was not given: it lapsed and
+    is left out. The call whose notice was given (`issuer_call.notice_given`, known from that date on) is the first one
+    still open then: the note is redeemed there (the date returned), and ends."""
     snowball = sheet.get("coupon.type") == "snowball"
     freq = sheet.get("issuer_call.frequency_months" if snowball else "coupon.frequency_months")
     first = sheet.get("issuer_call.first_call_months") // freq
     notice = sheet.get("issuer_call.notice_days")
+    given = sheet.get("issuer_call.notice_given")
+    given = given if given is not None and given <= valuation else None
     for j, (o, p) in enumerate(schedule(strike, months, freq, conv, lag, cal)[first - 1 : -1]):
-        obs.setdefault(o, {"pay": p})["issuer_call"] = j
-        obs[o]["period"] = first + j
+        decided = cal.add_business_days(o, -notice) if notice else o
+        if decided < (given or open_from):
+            continue
+        obs.setdefault(o, {"pay": p})["period"] = first + j
+        if given is not None:
+            obs[o]["issuer_called"] = True
+            return o
+        obs[o]["issuer_call"] = j
         if notice:
-            obs.setdefault(cal.add_business_days(o, -notice), {"pay": None})["notice"] = True
+            obs.setdefault(decided, {"pay": None})["notice"] = True
+    return None
 
 
 def _params(sheet: TermSheet, coupon: str, upside: str, downside: str, autocall: bool) -> tuple[dict, float]:
@@ -298,11 +313,13 @@ def _issuer_parts(role, o, prefix, perf_expr, memory, daily_ki, names, strike, c
     date the call itself after the coupon (with no notice, the state is read there first)."""
     before = _decision_lines(prefix, perf_expr, memory, daily_ki, names, strike, o) if role.get("notice") else []
     after = []
+    amount = f"N * (call_price + cpn * {role.get('period')})" if coupon == "snowball" else "N * call_price"
     if role.get("issuer_call") is not None:
         if not prefix:
             after += _decision_lines("", perf_expr, memory, daily_ki, names, strike, o)
-        amount = f"N * (call_price + cpn * {role['period']})" if coupon == "snowball" else "N * call_price"
         after.append(f"call pay {amount}")
+    elif role.get("issuer_called"):
+        after += [f"pay {amount} as redemption", "terminate"]
     return before, after
 
 
@@ -330,8 +347,10 @@ def _lizard_lines(names, strike, o) -> list[str]:
     return [f"if {cond} then", "  pay N * lizard_coupon as coupon", "  pay N as redemption", "  terminate", "end"]
 
 
-def compile_sheet(sheet: TermSheet, valuation, calendar=None) -> CompiledProduct:
-    """The script of a term sheet. `calendar` overrides the sheet's general.calendar."""
+def compile_sheet(sheet: TermSheet, valuation, calendar=None, open_from=None) -> CompiledProduct:
+    """The script of a term sheet. `calendar` overrides the sheet's general.calendar. An issuer callable's calls whose
+    notice date is before `open_from` (default the valuation date) lapsed; a product rolled to a later date keeps the
+    calls it passes open from the date it was rolled from."""
     valuation = as_date(valuation)
     cal = calendars.calendar(calendar or sheet.get("general.calendar"))
     strike = sheet.get("general.strike_date") or valuation
@@ -349,7 +368,7 @@ def compile_sheet(sheet: TermSheet, valuation, calendar=None) -> CompiledProduct
         return CompiledProduct(sheet, script, program, valuation, strike, maturity, param, 1.0, cal)
     coupon, upside, downside = g("coupon.type"), g("upside.type", "none"), g("downside.type")
     autocall = sheet.mask.name == "autocall"
-    obs, maturity = _observations(sheet, strike, cal)
+    obs, maturity = _observations(sheet, strike, cal, valuation, as_date(open_from) if open_from else valuation)
     n_periods = g("general.maturity_months") // g("autocall.frequency_months") if autocall else None
 
     params, coupon_scale = _params(sheet, coupon, upside, downside, autocall)
@@ -376,7 +395,7 @@ def compile_sheet(sheet: TermSheet, valuation, calendar=None) -> CompiledProduct
     issuer = sheet.mask.name == "callable"
     daily_ki = issuer and downside == "pdi" and g("downside.observation") == "daily"
     prefix = "notice_" if issuer and g("issuer_call.notice_days") else ""
-    if issuer:  # the declaration goes with the parameters, before the events
+    if any("issuer_call" in role for role in obs.values()):  # declared with the parameters, before the events
         lines.insert(len(names) + len(params), f"state {', '.join(_issuer_call_states(prefix, memory, daily_ki))}")
     for o, role in obs.items():
         final, call, icall = role.get("final", False), role.get("call"), role.get("issuer_call")

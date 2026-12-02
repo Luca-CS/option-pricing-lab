@@ -11,6 +11,7 @@ positions and their hedges are priced consistently.
 
 from __future__ import annotations
 
+import datetime as dt
 import time
 from dataclasses import dataclass, field
 from typing import Any, overload
@@ -73,6 +74,7 @@ class Position:
     fixings: dict | None = None
     fmt: str | None = None  # note or swap; a term sheet carries its own
     calendar: object = None  # scripts only: business days of their windows (a term sheet carries its own)
+    open_from: dt.date | None = None  # an issuer callable rolled to a later date: its calls are open from this one
 
     def compiled(self, valuation):
         """(program, wrapper, calendar) of the position."""
@@ -83,7 +85,7 @@ class Position:
             cal = product.product.calendar
         elif isinstance(product, TermSheet):
             sheet = product
-            compiled = compile_sheet(product, valuation)
+            compiled = compile_sheet(product, valuation, open_from=self.open_from)
             program, cal = compiled.program, compiled.calendar
         else:
             sheet = None

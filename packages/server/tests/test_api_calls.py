@@ -54,8 +54,15 @@ def test_the_calls_to_come_the_review_and_the_call(a, trader):
     called = trader.post(f"/api/v1/trading/trades/{high}/call", json={"call_date": rows[high]["call_date"]})
     assert called.status_code == 200, called.text
     t = called.json()
-    assert t["status"] == "called"
+    assert t["status"] == "live"  # in the book until its redemption is paid
+    given = t["product"]["term_sheet"]["issuer_call"]["notice_given"]
+    assert given == t["product"]["issuer_call"]["notice"] <= rows[high]["notice_date"]
     assert t["product"]["issuer_call"]["amount"] == pytest.approx(-1.0 * rows[high]["notional"])
+    again = trader.post(f"/api/v1/trading/trades/{high}/call", json={})
+    assert again.status_code == 409 and "already called" in again.text
+    r = trader.post(f"/api/v1/trading/trades/{high}/valuations", json={})
+    value = a.wait(trader, r.json()["job_id"])["result"]
+    assert 100.0 < value["unit_price"]["value"] < 110.0, value  # the call price and the coupon due, discounted
     assert trader.post(f"/api/v1/trading/trades/{other}/call", json={}).status_code == 409
     assert high not in {r["trade_id"] for r in trader.get("/api/v1/trading/calls").json()["calls"]}
     assert any(e["action"] == "call_trade" and e["target"] == high for e in a.state.audit.entries(200))

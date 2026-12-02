@@ -3806,7 +3806,7 @@
           "trading"
         ],
         "summary": "Call Trade",
-        "description": "The issuer's call of a note at its next call date: status called, the amount kept on the trade (audited).",
+        "description": "The issuer's call of a note at its next call date (audited): the notice is recorded on the trade, which stays\nlive until its redemption is paid.",
         "operationId": "call_trade",
         "parameters": [
           {
@@ -3834,7 +3834,7 @@
         },
         "responses": {
           "200": {
-            "description": "the trade, called",
+            "description": "the trade, its call given",
             "content": {
               "application/json": {
                 "schema": {

@@ -26,8 +26,9 @@ def review_calls(r: CallReviewIn, request: Request):
     return submit(request, "review_calls", lambda: desk(request).calls.review(body(r)))
 
 
-@router.post("/trades/{trade_id}/call", **access("trader"), responses=documented(Trade, "the trade, called"))
+@router.post("/trades/{trade_id}/call", **access("trader"), responses=documented(Trade, "the trade, its call given"))
 def call_trade(trade_id: Id, c: CallIn, request: Request):
-    """The issuer's call of a note at its next call date: status called, the amount kept on the trade (audited)."""
+    """The issuer's call of a note at its next call date (audited): the notice is recorded on the trade, which stays
+    live until its redemption is paid."""
     d = desk(request)
     return audited(request, "call_trade", trade_id, lambda: d.calls.call(trade_id, body(c)), before=d.trade(trade_id))

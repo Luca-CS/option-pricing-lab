@@ -140,7 +140,8 @@ def _stat(x: np.ndarray) -> tuple[float, float]:
 
 
 def rolled_book(book: Book, items, old: dt.date, new: dt.date, spot0) -> Book:
-    """The positions with the frozen spot as the fixing of every weekday in [old, new] that they do not already have."""
+    """The positions with the frozen spot as the fixing of every weekday in [old, new] that they do not already have. An
+    issuer callable keeps the calls it passes: the base's policy decides them, on the frozen spot."""
     days = [old + dt.timedelta(days=i) for i in range((new - old).days + 1)]
     days = [d.isoformat() for d in days if d.weekday() < 5]
     out = []
@@ -150,7 +151,7 @@ def rolled_book(book: Book, items, old: dt.date, new: dt.date, spot0) -> Book:
             level = spot0[n] if isinstance(spot0, dict) else spot0
             for d in days:
                 fix[n].setdefault(d, float(level))
-        out.append(dataclasses.replace(pos, fixings=fix))
+        out.append(dataclasses.replace(pos, fixings=fix, open_from=old))
     return Book(out + book.linear_positions, book.linear)
 
 
