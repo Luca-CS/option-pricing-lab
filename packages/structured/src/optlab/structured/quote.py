@@ -14,6 +14,7 @@ from optlab.structured.cashflows import FundedSwap, Note, Swap, funding_periods
 from optlab.structured.compiler import CompiledProduct, compile_sheet
 from optlab.structured.context import PricingContext
 from optlab.structured.costs import DeskPrice, desk_price
+from optlab.structured.hedges.instruments import BANK, LinearEnv, SpreadCurve
 from optlab.structured.multiasset import BasketContext
 
 if TYPE_CHECKING:
@@ -113,7 +114,14 @@ def variance_reference(sheet: TermSheet, product: CompiledProduct, ctx) -> dict 
 
 
 def _book_greeks(
-    sheet: TermSheet, params: dict, fixings, ctx, decision: PricingDecision, slv_vega: bool, workers: int | None = None
+    sheet: TermSheet,
+    params: dict,
+    fixings,
+    ctx,
+    decision: PricingDecision,
+    slv_vega: bool,
+    workers: int | None = None,
+    funding: SpreadCurve | None = None,
 ):
     """Greeks of a running product or of a basket, through a one-position book (which keeps the fixings and bumps
     each name), converted to % of notional. For a basket, delta and vega are the sums over the names (all names
@@ -122,7 +130,8 @@ def _book_greeks(
     from optlab.structured.portfolio import Book, Position
 
     model = None if decision.method == "replication" else decision.model
-    g = Book([Position("quote", sheet, 1.0, params=params, fixings=fixings)]).greeks(
+    env = LinearEnv(funding={BANK: funding}) if funding is not None else None
+    g = Book([Position("quote", sheet, 1.0, params=params, fixings=fixings)], env).greeks(
         ctx,
         model=model,
         n_paths=decision.n_paths,
@@ -176,10 +185,25 @@ def _book_greeks(
     )
 
 
-def wrapper(sheet: TermSheet, product: CompiledProduct):
-    """Note (issuer spread), Swap (upfront only) or FundedSwap (floating leg until redemption) for a sheet."""
+def on_bank_curve(product) -> bool:
+    """A note discounted on the bank's funding curve by tenor (`wrapper.issuer_curve`), a Quote's sheet included."""
+    sheet = getattr(getattr(product, "product", None), "sheet", product)
+    if not isinstance(sheet, TermSheet) or sheet.get("wrapper.format") != "note":
+        return False
+    return sheet.get("wrapper.issuer_curve") == "bank"
+
+
+def wrapper(sheet: TermSheet, product: CompiledProduct, funding: SpreadCurve | None = None):
+    """Note (issuer spread, over the bank's `funding` curve when the sheet asks for it), Swap (upfront only) or FundedSwap
+    (floating leg until redemption) for a sheet."""
     if sheet.get("wrapper.format") == "note":
-        return Note(sheet.get("wrapper.issuer_spread"))
+        if not on_bank_curve(sheet):
+            return Note(sheet.get("wrapper.issuer_spread"))
+        if funding is None:
+            raise ValueError(
+                "wrapper.issuer_curve = bank needs the bank's funding curve at the valuation date: give `funding`"
+            )
+        return Note(sheet.get("wrapper.issuer_spread"), funding)
     if sheet.get("wrapper.funding") != "floating":
         return Swap()
     g = sheet.get
@@ -303,10 +327,10 @@ def _refuse(sheet: TermSheet, ctx, product, basket: bool) -> None:
         )
 
 
-def _quote_greeks(sheet, product, ctx, decision, fmt, params, fixings, basket, slv_vega, workers, sticky):
+def _quote_greeks(sheet, product, ctx, decision, fmt, params, fixings, basket, slv_vega, workers, sticky, funding):
     """Delta and vega at the quoted coupon: the book's Greeks for a basket or a running product, else greeks()."""
     if basket or fixings:
-        return _book_greeks(sheet, params, fixings, ctx, decision, slv_vega, workers)
+        return _book_greeks(sheet, params, fixings, ctx, decision, slv_vega, workers, funding)
     from optlab.structured.greeks import greeks
 
     return greeks(
@@ -345,6 +369,7 @@ def quote(
     sticky: str = "moneyness",
     mix_band: tuple | None = None,
     costs=None,
+    funding: SpreadCurve | None = None,
 ) -> Quote:
     """Price a term sheet with the policy model. In 'coupon' mode the coupon is solved so that the note price is
     100 - margin, or the swap upfront is -margin (zero upfront paid, the margin kept by the bank); in 'upfront' mode
@@ -357,7 +382,8 @@ def quote(
     smile dynamics of the delta (moneyness, strike or model). `mix_band`, e.g. (0, 0.25, 0.5, 0.75), reprices
     the product under SLV with the leverage recalibrated for each mixing fraction (same mode, seed and paths): the
     mix is not calibrated, and for autocalls it moves the coupon more than the SLV - LV gap. `costs` (costs.CostInputs) adds the desk's
-    lines to the base price: the coupon is solved on the client price, or the upfront is that price, and `result` stays the base."""
+    lines to the base price: the coupon is solved on the client price, or the upfront is that price, and `result` stays the base.
+    `funding`: the bank's funding curve at the valuation date, for a note on it (`wrapper.issuer_curve`)."""
     t0 = time.perf_counter()
     if ctx is None:
         raise TypeError("quote needs a market: a PricingContext (from_calibration(path), or the lake's context_at)")
@@ -377,7 +403,7 @@ def quote(
         has_surfaces=getattr(ctx, "has_surfaces", True),
         has_rates=bool(getattr(ctx, "rates", None)),
     )
-    fmt = wrapper(sheet, product)
+    fmt = wrapper(sheet, product, funding)
     margin = 100 * sheet.get("wrapper.margin")
     run = _pricer(
         product,
@@ -456,6 +482,12 @@ def quote(
         )
         (ctrl,) = ctrl_run([params])
     warnings = list(decision.warnings) + payment_notes + (desk.warnings if desk else [])
+    if isinstance(fmt, Note) and fmt.curve is not None:
+        s, T = fmt.curve, product.horizon
+        warnings.append(
+            f"discounted on {s.entity}'s funding curve by tenor ({s.origin}): {1e4 * float(s.spread(T)):.0f} bp at maturity"
+            f"{f', plus the spread of {1e4 * fmt.spread:.0f} bp' if fmt.spread else ''}"
+        )
     if rate is not None and rate < 0:
         warnings.append(
             "the solved variance strike is negative: the margin is larger than the variance"
@@ -464,7 +496,9 @@ def quote(
         )
     g = None
     if with_greeks:
-        g = _quote_greeks(sheet, product, ctx, decision, fmt, params, fixings, basket, slv_vega, workers, sticky)
+        g = _quote_greeks(
+            sheet, product, ctx, decision, fmt, params, fixings, basket, slv_vega, workers, sticky, funding
+        )
     seconds = time.perf_counter() - t0
     LOG.info(
         "quote %s %s: %s, %s, %.2f s",

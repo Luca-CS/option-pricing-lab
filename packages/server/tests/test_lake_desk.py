@@ -80,6 +80,32 @@ def test_market_at_a_past_date_becomes_a_snapshot_the_desk_can_use(desk):
         desk.market_from_lake({"underlying": "SPX", "date": "soon"})
 
 
+def test_a_note_on_the_bank_s_curve_reads_the_lake_s_in_the_quote_and_in_the_book(desk):
+    """`wrapper.issuer_curve = bank`: the quote and the book discount on the same curve, the lake's at the market's date."""
+    from optlab.structured.presets import preset
+
+    before = desk.ctx.snapshot_id
+    out = wait(desk, desk.market_from_lake({"underlying": "SPX", "date": "2020-06-15", "leverage": False})["job"])
+    desk.use_snapshot({"snapshot_id": out["snapshot_id"]})
+    terms = {"wrapper.solve": "upfront", "coupon.rate": 0.05, "general.strike_date": dt.date(2020, 6, 15)}
+    price = {}
+    try:
+        for curve in ("flat", "bank"):
+            sheet = preset("reverse_convertible", **terms, **{"wrapper.issuer_curve": curve}).to_dict(json_safe=True)
+            body = {"type": sheet.pop("type"), "values": sheet}
+            q = wait(desk, desk.quote({"sheet": body, "options": {"costs": False, "control": False}})["job"])
+            price[curve] = q["result"]["price"]
+            assert any("funding curve by tenor (synthetic)" in w for w in q["warnings"]) == (curve == "bank")
+            trade = desk.create_trade({"sheet": body, "coupon_rate": 0.05, "quantity": 1.0})["trade_id"]
+            book = wait(desk, desk.price_book({"options": {"greeks": False}})["job"])
+            (position,) = [p for p in book["positions"] if p["name"] == trade]
+            assert position["unit_price"] == pytest.approx(price[curve], rel=1e-9)
+            desk.delete_trade(trade)
+        assert price["bank"] < price["flat"]
+    finally:
+        desk.use_snapshot({"snapshot_id": before})
+
+
 def test_the_calibrated_market_says_it_is_a_fit_on_observed_quotes(desk):
     assert desk.context()["origin"]["surface"] == "observed"
     assert desk.health()["origin"]["surface"] == "observed"

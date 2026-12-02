@@ -46,7 +46,13 @@ These two risks needed models of their own, measured the same way, without movin
     with block-bootstrap bands. Without enough history, the fit on the pseudo-quotes stays (`synthetic`).
   - The "Overcorrel skew" over moves its downside cap. The risk engine gets a parallel lambda shift of every basket's matrix
     (`Shock.corr_lambda`) and its lambda-vega (`corr_lambda|*|`).
-- **What is not in it.** The issuer's funding spread stays deterministic, its term structure the bank curve's (a stochastic spread is a diagnostic only). A basket, a quanto name or a funded swap under the hybrid is refused with its reason. The compiled engine does not simulate the hybrid yet: `auto` falls back to NumPy and says so.
+- **The issuer's curve by tenor, a choice on the sheet.** `wrapper.issuer_curve` is `flat` by default (the sheet's spread, as
+  before). `bank` discounts the note on the bank's funding curve by tenor, with the sheet's spread added to it.
+  - The curve is the one the hedges already read (`LinearEnv.funding`, from the lake's `credit_spreads` at the valuation date,
+    `synthetic`). The quote, the book, the call review, the replay and the issuer's decision to call share it.
+  - The funding shocks move it, and the P&L takes the new day's curve at its rates step.
+  - A quote on it says so, with its origin and its level at maturity. Without a curve in the lake it is 0 bp, marked `assumption`.
+- **What is not in it.** The issuer's funding spread stays deterministic (a stochastic spread is a diagnostic only). A basket, a quanto name or a funded swap under the hybrid is refused with its reason. The compiled engine does not simulate the hybrid yet: `auto` falls back to NumPy and says so.
 
 ## Consequences
 
@@ -60,7 +66,8 @@ These two risks needed models of their own, measured the same way, without movin
 ## Limits
 
 - The hybrid runs on NumPy: no native port. The risk engine has no rates-model or correlation-model measure of its own.
-- The issuer's discounting is the sheet's flat spread on every note, not a curve by tenor.
+- The default discounting is the sheet's flat spread: a note is on the bank's curve only when its sheet says so.
+- The lambda shift runs on NumPy: the engine has no table for it.
 - The stochastic rates reserve is measured on one name; a basket has none.
 - A cross-zone basket has no floor from its members' implied skew: its measured shape may have no downside.
 

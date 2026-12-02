@@ -45,10 +45,12 @@ from optlab.server.tasks import Frozen, envelope, freeze_fixings, market_of, reg
 from optlab.structured import MASKS, PRESETS, PricingContext, TermSheet, TermSheetError, describe, preset, quote
 from optlab.structured.compiler import compile_sheet
 from optlab.structured.defaults import STARTING, merged, parameters, resolve, validate_table
+from optlab.structured.hedges.instruments import BANK, LinearEnv, SpreadCurve
 from optlab.structured.lifecycle import events
 from optlab.structured.multiasset import BasketContext
 from optlab.structured.portfolio import Book, split_rates
 from optlab.structured.pricer import price
+from optlab.structured.quote import on_bank_curve
 from optlab.structured.reserves import frozen, remaining
 from optlab.structured.schema import SECTIONS, json_schema
 from optlab.structured.script.lexer import ScriptError
@@ -1089,8 +1091,13 @@ class Desk:
             sticky=o["sticky"],
             mix_band=None if isinstance(qctx, BasketContext) else o["mix_band"],
             costs=costs,
+            funding=self.note_funding(sheet, qctx.valuation),
         )
         return q, basket
+
+    def note_funding(self, product, day) -> SpreadCurve | None:
+        """The bank's funding curve of a day, for a note discounted on it (`wrapper.issuer_curve`); else None."""
+        return self.hedges.funding(day) if on_bank_curve(product) else None
 
     def correlation_shape(self, names, day) -> dict | None:
         """The correlation skew's shape of these names on a day, from the lake's closes (cached); None when the lake
@@ -1362,20 +1369,26 @@ class Desk:
             else:
                 positions += alone
             book = Book(positions)
-            if book.linear_positions:
+            if book.needs_funding:
                 book.linear = self.hedges.linear_env([name], gctx, f.costs)
             groups.append((name, book, gctx, shown, DEFAULT_SEED + seeds, name))
             seeds += 1 if book.simulated else 0
         for pay, (positions, names) in sorted(baskets.items(), key=lambda x: str(x[0])):
             bctx, shown = self._basket_ctx(names, f.basket, ctx=ctx, payment=pay)
             label = "worst-of" if len(baskets) == 1 else f"worst-of ({pay})"
-            groups.append((label, Book(positions), bctx, shown, DEFAULT_SEED + seeds, None))
+            groups.append((label, self._on_funding(Book(positions), ctx), bctx, shown, DEFAULT_SEED + seeds, None))
             seeds += 1
         for name, pay, alone, gctx, shown in on_rates:
             label = f"{name} rates ({pay})" if self._quanto(name, pay) else f"{name} rates"
-            groups.append((label, Book(alone), gctx, shown, DEFAULT_SEED + seeds, name))
+            groups.append((label, self._on_funding(Book(alone), ctx), gctx, shown, DEFAULT_SEED + seeds, name))
             seeds += 1
         return groups
+
+    def _on_funding(self, book: Book, ctx: PricingContext) -> Book:
+        """A book without instruments, with the bank's funding curve when one of its notes is discounted on it."""
+        if book.needs_funding:
+            book.linear = LinearEnv(funding={BANK: self.hedges.funding(ctx.valuation)})
+        return book
 
     def price_book(self, body: dict) -> dict:
         """Value the live trades group by group (`book_groups`): the single names under the policy (SLV for

@@ -1,7 +1,7 @@
 """Product formats (wrappers): how the flows of a script become a value for the investor.
 
 - Note: the investor pays the notional N at issue and receives every flow; flows are discounted on the issuer
-  curve D(t) exp(-s t). Price in % of N.
+  curve D(t) exp(-s t), times the bank's P(t) when the note is on its funding curve by tenor. Price in % of N.
 - Swap (upfront): no exchange of notional; the structured leg is the coupons, the upside and (redemption - N) at
   the redemption payment date, discounted on the risk-free curve. Upfront in % of N, investor's view.
 On the same paths, Note(s=0) - Swap = 100 E[D(redemption payment time)]. Flows paid on or before the valuation date
@@ -15,17 +15,22 @@ from dataclasses import dataclass
 import numpy as np
 
 from optlab.core.market import Market
+from optlab.structured.hedges.instruments import SpreadCurve
 from optlab.structured.script.evaluator import BatchFlows
 
 
 @dataclass(frozen=True)
 class Note:
     spread: float = 0.0  # issuer funding spread, continuously compounded
+    curve: SpreadCurve | None = (
+        None  # the bank's funding curve by tenor, the spread added to it; None: the spread alone
+    )
 
     name = "note"
 
     def discount(self, market: Market, t: float) -> float:
-        return float(market.D(t)) * float(np.exp(-self.spread * t))
+        d = float(market.D(t)) * float(np.exp(-self.spread * t))
+        return d if self.curve is None else d * float(self.curve.P(t))
 
     def present_values(self, flows: BatchFlows, market: Market, notional: float) -> np.ndarray:
         pv = 0.0
@@ -37,7 +42,8 @@ class Note:
         for (t, _tag), f in flows.flows.items():
             if t <= 0:
                 continue
-            pv = pv + market.D(t) * f if self.spread == 0 else pv + self.discount(market, t) * f
+            plain = self.spread == 0 and self.curve is None
+            pv = pv + market.D(t) * f if plain else pv + self.discount(market, t) * f
         return np.broadcast_to(pv, (flows.n_paths,)).astype(float)
 
 

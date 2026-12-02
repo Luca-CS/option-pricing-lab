@@ -28,7 +28,7 @@ from optlab.structured.context import PricingContext
 from optlab.structured.engine import Evaluation
 from optlab.structured.greeks import ShiftedSurface, _recalibrated_slv
 from optlab.structured.hedges import Instrument, LinearEnv
-from optlab.structured.hedges.instruments import Vanilla
+from optlab.structured.hedges.instruments import BANK, Vanilla
 from optlab.structured.multiasset import BasketContext
 from optlab.structured.policy import RULES, PricingDecision, decide
 from optlab.structured.pricer import basket_history, check_fixing_scale
@@ -90,8 +90,8 @@ class Position:
     calendar: object = None  # scripts only: business days of their windows (a term sheet carries its own)
     open_from: dt.date | None = None  # an issuer callable rolled to a later date: its calls are open from this one
 
-    def compiled(self, valuation):
-        """(program, wrapper, calendar) of the position."""
+    def compiled(self, valuation, funding=None):
+        """(program, wrapper, calendar) of the position; `funding`: the bank's curve, for a note on it."""
         product = self.product
         if hasattr(product, "script") and hasattr(product, "product"):  # a Quote: its solved script
             sheet = product.product.sheet
@@ -108,7 +108,7 @@ class Position:
         if sheet is not None and self.fmt is None:
             from optlab.structured.quote import wrapper
 
-            return program, wrapper(sheet, compile_sheet(sheet, valuation)), cal
+            return program, wrapper(sheet, compile_sheet(sheet, valuation), funding), cal
         return program, (Swap() if self.fmt == "swap" else Note()), cal
 
 
@@ -185,6 +185,13 @@ class Book:
         self.positions = self.simulated + self.linear_positions
         self.linear = linear or LinearEnv()
 
+    @property
+    def needs_funding(self) -> bool:
+        """It reads the bank's funding curve (`linear.funding`): an instrument, or a note discounted on it."""
+        from optlab.structured.quote import on_bank_curve
+
+        return bool(self.linear_positions) or any(on_bank_curve(p.product) for p in self.simulated)
+
     def linear_names(self) -> set:
         """The underlyings the linear instruments hedge (rates instruments have none)."""
         return {p.product.underlying for p in self.linear_positions if p.product.underlying}
@@ -255,7 +262,7 @@ class Book:
     def _prepare(self, ctx):
         items = []
         for pos in map(self._scripted, self.simulated):
-            program, fmt, cal = pos.compiled(ctx.valuation)
+            program, fmt, cal = pos.compiled(ctx.valuation, self.linear.funding.get(BANK))
             clock = Clock(ctx.valuation, cal)
             timeline = build_timeline(program, clock)
             names = program.underlying_names
