@@ -3,6 +3,7 @@ called, coupons and the call price; its Greeks, its call probability and its val
 
 import dataclasses
 import datetime as dt
+from typing import cast
 
 import numpy as np
 import pytest
@@ -201,7 +202,7 @@ def test_the_call_probability_is_the_closed_form_of_the_one_call():
         put = float(black_price(x * np.exp((R - Q) * tail), 1.0, tail, VOL, 1.0, "put"))
         return np.exp(-R * tail) * (1 + CPN - put) - np.exp(-R * pay)
 
-    boundary = brentq(gap, 0.5, 2.0)
+    boundary = cast(float, brentq(gap, 0.5, 2.0))  # the root alone (full_output is off)
     want = 1 - prob_below(boundary * S0, tn)
     (call,) = s.calls
     assert call.call_date == CALL.isoformat() and s.called == call.probability
