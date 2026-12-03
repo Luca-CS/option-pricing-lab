@@ -293,7 +293,7 @@ class IssuerDecision:
     notice: dt.date
     call_date: str
     gap: float
-    se: float
+    gap_se: float
     called: bool
 
     def to_dict(self) -> dict:

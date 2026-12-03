@@ -10498,6 +10498,35 @@
         "title": "InstrumentTypes",
         "description": "What a hedging ticket asks, type by type (structured/hedges/instruments.describe)."
       },
+      "IssuerDecision": {
+        "properties": {
+          "notice": {
+            "type": "string",
+            "title": "Notice"
+          },
+          "call_date": {
+            "type": "string",
+            "title": "Call Date"
+          },
+          "gap": {
+            "$ref": "#/components/schemas/Estimate"
+          },
+          "called": {
+            "type": "boolean",
+            "title": "Called"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "notice",
+          "call_date",
+          "gap",
+          "called"
+        ],
+        "title": "IssuerDecision",
+        "description": "What the issuer of a callable does on a notice date: the note going on minus called, in % of notional, that day."
+      },
       "Job": {
         "properties": {
           "id": {
@@ -13759,6 +13788,14 @@
                 "type": "null"
               }
             ]
+          },
+          "issuer_decisions": {
+            "items": {
+              "$ref": "#/components/schemas/IssuerDecision"
+            },
+            "type": "array",
+            "title": "Issuer Decisions",
+            "default": []
           }
         },
         "additionalProperties": true,

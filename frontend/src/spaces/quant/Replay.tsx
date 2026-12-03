@@ -19,7 +19,7 @@ import { JobProgress } from "../../ui/Flow";
 import { Kpi, KpiRow } from "../../ui/Kpi";
 import { Panel } from "../../ui/Panel";
 import { Empty, Failure, Loading } from "../../ui/States";
-import { Num } from "../../ui/Value";
+import { Est, Num } from "../../ui/Value";
 import { commonClasses as c, DataTable } from "../common";
 
 type Run = Schemas["Replay"];

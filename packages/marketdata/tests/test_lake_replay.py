@@ -129,7 +129,7 @@ def test_the_issuer_s_last_decision_against_replication(lake):
     going_on = Book([Position("on", plain, fixings=seen)]).price(ctx)
     called = Book([Position("called", struck, fixings=seen, decided=(d.call_date, True))]).price(ctx)
     assert going_on.method == "replication"
-    assert abs(d.gap - (going_on.value - called.value)) <= 4 * d.se + 0.10, (d, going_on.value, called.value)
+    assert abs(d.gap - (going_on.value - called.value)) <= 4 * d.gap_se + 0.10, (d, going_on.value, called.value)
 
 
 @pytest.mark.slow
