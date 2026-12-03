@@ -94,7 +94,7 @@ export const STORIES: Story[] = [
       },
       {
         title: "The issuer's calls",
-        body: "The callable Phoenix's next call date, and the review: the note priced going on and called on the same random numbers, and what the issuer should do.",
+        body: "The callable Phoenix's next call date, and the review: the note priced going on and called on the same random numbers, and what the issuer should do. In full, Value there reprices both branches on other spots.",
         to: "/trading/calls?callJob={call}",
       },
     ],

@@ -47,6 +47,16 @@ for (const story of STORIES) {
           timeout: 20_000,
         });
       }
+      if (step.to.startsWith("/trading/hedging?view=optimizer")) {
+        // the proposal of the job the story's link names
+        await expect(page.getByRole("table", { name: "Each target before and after" })).toBeVisible();
+      }
+      if (step.to.startsWith("/trading/calls")) {
+        // the review's other markets, replayed
+        await page.getByRole("button", { name: "In full" }).first().click();
+        await page.getByRole("button", { name: "Value there" }).click();
+        await expect(page.getByRole("columnheader", { name: "Spot −30 %" })).toBeVisible({ timeout: 20_000 });
+      }
       await complete(page);
       await accessible(page);
       if (i < story.steps.length - 1) await panel.getByRole("button", { name: "Next" }).click();
