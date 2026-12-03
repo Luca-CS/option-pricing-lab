@@ -28,6 +28,8 @@ These two risks needed models of their own, measured the same way, without movin
   - The mean reversion is 3 % (`assumption`: history gives no positive estimate).
   - The equity-rate correlation comes from the same window (`derived`, with its band).
   - The line's origin is the weakest of these, `assumption`.
+  - The correlation's sign is unstable from one window to the next. Its move of 0.3 against the desk is measured on each product
+    (`rates_corr`) and shown beside the reserve, at no cost in the price.
 - **Rate-driven callables.** A fixed-coupon note's call depends on the rates alone: under deterministic curves its
   issuer option is the immediate call or nothing. Its gap to the hybrid is always in the desk's favour when it sells,
   and the hybrid prices it (the base for that class). Equity callables keep local vol as their base.
@@ -44,7 +46,13 @@ These two risks needed models of their own, measured the same way, without movin
     with block-bootstrap bands. Without enough history, the fit on the pseudo-quotes stays (`synthetic`).
   - The "Overcorrel skew" over moves its downside cap. The risk engine gets a parallel lambda shift of every basket's matrix
     (`Shock.corr_lambda`) and its lambda-vega (`corr_lambda|*|`).
-- **What is not in it.** The issuer's funding spread stays deterministic, its term structure the bank curve's (a stochastic spread is a diagnostic only). A basket, a quanto name or a funded swap under the hybrid is refused with its reason. The compiled engine does not simulate the hybrid yet: `auto` falls back to NumPy and says so.
+- **The issuer's curve by tenor, a choice on the sheet.** `wrapper.issuer_curve` is `flat` by default (the sheet's spread, as
+  before). `bank` discounts the note on the bank's funding curve by tenor, with the sheet's spread added to it.
+  - The curve is the one the hedges already read (`LinearEnv.funding`, from the lake's `credit_spreads` at the valuation date,
+    `synthetic`). The quote, the book, the call review, the replay and the issuer's decision to call share it.
+  - The funding shocks move it, and the P&L takes the new day's curve at its rates step.
+  - A quote on it says so, with its origin and its level at maturity. Without a curve in the lake it is 0 bp, marked `assumption`.
+- **What is not in it.** The issuer's funding spread stays deterministic (a stochastic spread is a diagnostic only). A basket, a quanto name or a funded swap under the hybrid is refused with its reason. The compiled engine does not simulate the hybrid yet: `auto` falls back to NumPy and says so.
 
 ## Consequences
 
@@ -58,8 +66,8 @@ These two risks needed models of their own, measured the same way, without movin
 ## Limits
 
 - The hybrid runs on NumPy: no native port. The risk engine has no rates-model or correlation-model measure of its own.
-- The issuer's discounting is the sheet's flat spread on every note, not a curve by tenor.
-- The equity-rate correlation is the estimate alone: its band is kept beside it, and no line moves it in the quote.
+- The default discounting is the sheet's flat spread: a note is on the bank's curve only when its sheet says so.
+- The lambda shift runs on NumPy: the engine has no table for it.
 - The stochastic rates reserve is measured on one name; a basket has none.
 - A cross-zone basket has no floor from its members' implied skew: its measured shape may have no downside.
 

@@ -121,6 +121,27 @@ def test_on_a_quiet_day_the_greeks_explain_most_of_the_pnl(lake, tmp_path):
 
 
 @pytest.mark.lake
+def test_a_note_on_the_bank_s_curve_moves_with_it_at_the_rates_step(lake, tmp_path):
+    """The EOD discounts the note on the lake's funding curve of its day, the cascade takes d's curve at the rates step and
+    ends on d's EOD; the steps before it are the flat note's scaled by the curve, so they keep their signs."""
+    store = risk_store(tmp_path)
+    flat = brc_2026()
+    sheet = flat.term_sheet()
+    assert sheet is not None
+    strike = flat.strike_date
+    bank = Trade.from_term_sheet("BRC-BANK", sheet.replace(**{"wrapper.issuer_curve": "bank"}), -1.0, strike, strike)
+    out = P.explain_day(lake, [flat, bank], "2026-11-03", "2026-11-04", store, SETTINGS)
+    assert sum(v[0] for v in out["steps"].values()) == pytest.approx(out["total"], abs=1e-9)
+    assert abs(out["groups"][0]["reconciliation_gap"]) < 0.01
+    eod = P.eod(lake, [flat, bank], "2026-11-04", store, SETTINGS)
+    value = {p["trade_id"]: p["value"] for p in eod["positions"]}
+    assert value["BRC-2026"] < value["BRC-BANK"] < 0  # the desk owes less on the issuer's curve
+    steps = {k: out["trades"][k]["steps"] for k in value}
+    assert steps["BRC-BANK"]["spot"] == pytest.approx(steps["BRC-2026"]["spot"], rel=0.05)
+    assert steps["BRC-BANK"]["rates"] != pytest.approx(steps["BRC-2026"]["rates"], rel=1e-6)
+
+
+@pytest.mark.lake
 def test_hedges_ride_in_the_eod_and_the_cascade_and_a_what_if_never_does(lake, tmp_path):
     """A sold BRC hedged by a future, a deposit and a dividend swap: the EOD values them, the cascade still adds up to
     the cent and ends on the next EOD, and a simulated trade stays out of both."""

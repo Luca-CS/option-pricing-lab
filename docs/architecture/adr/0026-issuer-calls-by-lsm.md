@@ -51,11 +51,12 @@ random numbers had to stay as they are, and a script without a call had to keep 
 - A callable's price is no longer affine in its coupon once the policy depends on it: the coupon is solved by refitting
   the policy and a secant on the coupon.
 - References: a Crank-Nicolson PDE in log spot (Black-Scholes or local vol, Bermudan calls). The policy is checked against it within 4
-  standard errors plus 10 bp, and never below it.
+  standard errors plus 5 bp, and never below it.
 
 ## Limits
 
-- No reserve for the exercise bias: the dual bound measures it on request, single names only, and no line carries it.
+- No reserve for the exercise bias: the dual bound measures it on request, single names only, and no line carries it. It is
+  a library call (`dual=True`), not a job of the desk.
 - One regression per call date: no separate fit by knock-in state (the state holds the flag, and the hinges follow the barrier).
 - The policy is not fitted again for a large shock: a stress or a far ladder point keeps the base's rules.
 - A replay does not call by itself: a replayed note is called where its sheet says so.

@@ -172,15 +172,18 @@ def book_at(lake, trades, day, layer: str | None = "reconstructed", swap_spreads
         rates = _rates(lake, name, ctx, day) if alone else None
         if alone and rates is not None:  # the notes on the rates alone, on their quote's base (ADR-0027)
             rates_label = label.replace(name, f"{name} rates", 1)
+            book = Book(alone)
+            if book.needs_funding:
+                book.linear = _linear_env(lake, day, {name: snap.spot_scale}, swap_spreads)
             on_rates.append(
-                RiskGroup(rates_label, Book(alone), dataclasses.replace(ctx, rates=rates), group_seed(rates_label))
+                RiskGroup(rates_label, book, dataclasses.replace(ctx, rates=rates), group_seed(rates_label))
             )
             if not held:
                 continue
         else:
             held += alone
         book = Book(held)
-        if book.linear_positions:
+        if book.needs_funding:
             book.linear = _linear_env(lake, day, {name: snap.spot_scale}, swap_spreads)
         groups.append(RiskGroup(label, book, ctx, group_seed(label)))
     for pay, ts in sorted(baskets.items(), key=lambda x: str(x[0])):
@@ -191,7 +194,10 @@ def book_at(lake, trades, day, layer: str | None = "reconstructed", swap_spreads
             scales.setdefault(n, s.spot_scale)
             prov.setdefault(n, s.provenance)
         label = "worst-of" if len(baskets) == 1 else f"worst-of ({pay})"
-        groups.append(RiskGroup(label, Book(positions(ts, sc)), ctx, group_seed(label)))
+        book = Book(positions(ts, sc))
+        if book.needs_funding:
+            book.linear = _linear_env(lake, day, sc, swap_spreads)
+        groups.append(RiskGroup(label, book, ctx, group_seed(label)))
         prov[label] = {"correlation": meta}
     return BookDay(day, groups + on_rates, scales, {t.trade_id: t for t in live}, fixings, prov)
 
@@ -586,7 +592,7 @@ def explain_day(
         funding_b = next((g.book.linear.funding for g in bdb.groups if g.label == ga.label), None)
         for step, sctx in contexts.items():
             book = _rolled_positions(ga.book, real_b, scale_a, a, b, frozen=(step == "time"))
-            if book.linear_positions and funding_b and STEPS.index(step) >= STEPS.index("rates"):
+            if book.needs_funding and funding_b and STEPS.index(step) >= STEPS.index("rates"):
                 book.linear = dataclasses.replace(
                     book.linear, funding=funding_b
                 )  # d's funding curve from the rates step

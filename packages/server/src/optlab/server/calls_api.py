@@ -131,7 +131,7 @@ class CallsApi:
             rates = desk.rates_model(qctx.underlying, qctx) if on_rates_alone(sheet) else None
             # a note on the rates alone: on the stochastic rates, its quote's and its book's base (ADR-0027)
             model = dataclasses.replace(qctx, rates=rates).model("hybrid", T) if rates else qctx.model("lv", T)
-        fmt = wrapper(sheet, product)
+        fmt = wrapper(sheet, product, desk.note_funding(sheet, qctx.valuation))
         fixings = f.fixings_by_date()
         runs = {}
         for name, exercise in (("on", False), ("called", True)):

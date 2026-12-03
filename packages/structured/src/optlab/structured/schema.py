@@ -109,6 +109,14 @@ SECTIONS = {
                     visible_if=_v("wrapper.format", "note"),
                 ),
                 Field(
+                    "issuer_curve",
+                    "choice",
+                    "flat",
+                    "Issuer curve (bank: its funding curve by tenor, the spread above added)",
+                    choices=("flat", "bank"),
+                    visible_if=_v("wrapper.format", "note"),
+                ),
+                Field(
                     "funding",
                     "choice",
                     "none",

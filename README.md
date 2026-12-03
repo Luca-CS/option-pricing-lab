@@ -4,10 +4,13 @@ An equity derivatives lab in Python, C++ and CUDA:
 
 - **Models** calibrated on real SPX quotes: an arbitrage-free SVI surface, Heston, Dupire local vol, and a stochastic-local-vol
   model whose leverage is fitted by the particle method.
-- **Structured products**: autocalls (asynchronous calls on a worst-of, lizards), reverse convertibles, worst-ofs, and the
-  light exotics: variance and volatility swaps and their corridors, accumulators and decumulators, outright or fully
-  funded. Products are written in a payoff script language of its own or built from a term sheet. The desk price is a
-  base plus explicit model reserves, overs and digital overhedges.
+- **Structured products**: autocalls (asynchronous calls on a worst-of, lizards), reverse convertibles, worst-ofs, notes
+  the issuer may call (the call decided by regression, checked against a PDE), and the light exotics: variance and
+  volatility swaps and their corridors, accumulators and decumulators, outright or fully funded. Products are written in
+  a payoff script language of its own or built from a term sheet. The desk price is a base plus explicit model reserves
+  (SLV, local correlation, stochastic rates), overs and digital overhedges.
+- **Hedges as trades**: futures, vanillas, swaps, deposits and dividend swaps in the same book as the notes, an optimizer
+  that proposes the cheapest hedge to a target, and a replay of a hedged trade on real closes.
 - **A risk engine**: Greeks with their standard errors (a shifted vega among them), ladders, scenarios, a historical VaR
   by full revaluation, and the explained P&L, its vol move opened node by node and by delta bucket under each spot-vol
   rule.
@@ -73,7 +76,8 @@ data.
   - the probability of ending at each date and the expected flows;
   - on request, delta and vega under three smile dynamics.
 - **Desk price** ([reports/pricing.md](reports/pricing.md)): a local vol base, then:
-  - model reserves for the models that go against the desk (SLV, local correlation);
+  - model reserves for the models that go against the desk (SLV, local correlation, stochastic rates on a note the issuer
+    may call);
   - overs on the market inputs, signed by the trader: overvol, overskew, overcorrel, overdiv, overrepo, the delta
     bid-ask;
   - digital overhedges: each digital read as a call spread.
@@ -81,6 +85,10 @@ data.
   Each line is computed on the base's random numbers, and the coupon is solved on the client price.
 - **Book and lifecycle**: versioned trades, fixings pasted or imported, events (coupons, calls, knock-ins), reserves released
   over a trade's life.
+- **Hedging**: the listed and OTC hedges booked beside the notes, the what-ifs kept out of the official runs, and the
+  optimizer's proposal booked in one step.
+- **Calls**: the issuer's calls to come, a review that compares calling with keeping each note, and the notice given,
+  audited.
 - **Risk and P&L**: every measure of the risk engine, and end-of-day runs kept with what determines them.
 - **Operations**: jobs that survive a restart, scheduled backups of the database and the lake with a checked restore, and
   containers in WSL2 with ports on 127.0.0.1 and read-only roots ([operations](docs/architecture/operations.md)).
@@ -92,7 +100,7 @@ The short version:
 
 ```bash
 uv sync --locked --all-extras                       # https://docs.astral.sh/uv/ ; builds the native engine (CUDA if found)
-uv run pytest -n 6 --dist loadfile                  # 954 tests; without the lake, a GPU or node, those parts skip
+uv run pytest -n 6 --dist loadfile                  # 1167 tests; without the lake, a GPU or node, those parts skip
 uv run optlab --help                                # serve, worker, users, backup, calib, lake, risk, structured, bench
 ```
 
@@ -205,7 +213,7 @@ steps takes 91 ms on the card ([packages/native/cuda](packages/native/cuda/READM
 
 ## How it is checked
 
-- **954 tests**, each stochastic pricer against an independent reference within 4 standard errors. The references
+- **1167 tests**, each stochastic pricer against an independent reference within 4 standard errors. The references
   include:
   - put-call parity and the closed forms;
   - a CRR tree for the American;

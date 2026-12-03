@@ -374,9 +374,10 @@ class _Lines:
             )
         )
 
-    def _rates_run(self) -> _Run:
-        """The hybrid (local vol under a Hull-White rate) on the base's spot normals."""
-        model = self.ctx.rates_model(self.horizon, a=self.rates_mean_reversion)
+    def _rates_run(self, rho: float | None = None) -> _Run:
+        """The hybrid (local vol under a Hull-White rate) on the base's spot normals, at another equity-rate correlation
+        when `rho` is given."""
+        model = self.ctx.rates_model(self.horizon, a=self.rates_mean_reversion, rho=rho)
         d = self.decision
         return _Run(
             price_many(
@@ -747,7 +748,8 @@ def desk_price(
     moves by less than 0.1 bp a year."""
     args = (product, ctx, fmt, decision, profile, inputs, target, coupon_param, coupon_scale, fixings, workers, fast)
     if target is None or not product.program.has_issuer_call:
-        return _desk_price(*args)
+        got = _desk_price(*args)
+        return _with_rates_band(got, *args)
     x = float(anchor if anchor is not None else 0.0)
     desk, base, new, se = _desk_price(*args, anchor=x)
     passes = [new]
@@ -756,10 +758,51 @@ def desk_price(
         desk, base, new, se = _desk_price(*args, anchor=x)
         passes.append(new)
     desk.call_passes = passes
-    return desk, base, new, se
+    return _with_rates_band((desk, base, new, se), *args)
 
 
 MAX_CALL_PASSES = 6
+RATES_BAND = 0.3  # the move of the equity-rate correlation shown beside the stochastic rates reserve
+
+
+def _with_rates_band(got, product, ctx, fmt, decision, profile, inputs, _target, coupon_param, scale, *rest):
+    """The equity-rate correlation moved by the band on the stochastic rates model, at the price's own coupon: the move
+    against the desk is shown as the line's gap and costs nothing (the correlation's sign is unstable from one window to
+    the next)."""
+    desk, base, x, se = got
+    if "rates" not in {c.key for c in desk.lines}:
+        return got
+    lines = _Lines(product, ctx, fmt, decision, profile, [{} if x is None else {coupon_param: x}], *rest)
+    lines.rates_mean_reversion = inputs.rates_mean_reversion
+    rho = float(ctx.rates["rho"])
+
+    def pairs(at_rho=None) -> np.ndarray:
+        got = _pct_pairs(lines._rates_run(at_rho).at(None))
+        assert got is not None  # noqa: S101 (narrows the type for pyright: the hybrid is simulated)
+        return got
+
+    at = pairs()
+    moves = {}
+    for h in (-RATES_BAND, RATES_BAND):
+        moved = min(max(rho + h, -0.95), 0.95)
+        moves[moved] = inputs.sign * (pairs(moved) - at)
+    worst = max(moves, key=lambda r: float(moves[r].mean()))
+    down, up = (f"{float(m.mean()):+.3f} % at {r:+.2f}" for r, m in moves.items())
+    line = CostLine(
+        "rates_corr",
+        f"Equity-rate correlation moved by {RATES_BAND:g} (shown, not in the price)",
+        "model",
+        0.0,
+        _se(moves[worst]),
+        0.0 if x is not None else None,
+        used=RATES_BAND,
+        note=f"not in the price; seen from the desk: {down}, {up}, from {rho:+.2f}",
+        gap=float(moves[worst].mean()),
+        origin="assumption",
+    )
+    k = next(i for i, c in enumerate(desk.lines) if c.key == "rates")
+    desk.lines.insert(k + 1, line)
+    return desk, base, x, se
 
 
 def _desk_price(

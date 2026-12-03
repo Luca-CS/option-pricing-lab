@@ -22,15 +22,18 @@ from optlab.core.config import DEFAULT_SEED
 from optlab.core.instruments import PLACE_CALENDAR, instrument
 from optlab.core.log import get_logger
 from optlab.core.snapshot import to_model_scale
+from optlab.marketdata.hedges import funding_curve
 from optlab.marketdata.lake import Lake, sql_str
 from optlab.marketdata.pit import basket_at, context_at, real_fixings
 from optlab.structured.calendars import CALENDARS
 from optlab.structured.fastmodels import TabulatedLocalVol
 from optlab.structured.greeks import ShiftedSurface
+from optlab.structured.hedges import LinearEnv, SpreadCurve
+from optlab.structured.hedges.instruments import BANK
 from optlab.structured.lifecycle import events as lifecycle_events
 from optlab.structured.multiasset import BasketContext
 from optlab.structured.portfolio import Book
-from optlab.structured.quote import quote
+from optlab.structured.quote import on_bank_curve, quote
 from optlab.structured.reserves import frozen, remaining
 from optlab.structured.schema import TermSheet
 from optlab.structured.trade import Trade
@@ -115,6 +118,11 @@ def market_for(
     return ctx, {name: snap.spot_scale}, {name: snap.provenance}
 
 
+def note_funding(lake: Lake, sheet, day) -> SpreadCurve | None:
+    """The bank's funding curve of a date, for a note discounted on it; None for any other product."""
+    return funding_curve(lake, day) if on_bank_curve(sheet) else None
+
+
 def strike_trade(
     lake: Lake,
     trade_id: str,
@@ -140,12 +148,20 @@ def strike_trade(
         payment=sheet.payment_currency,
     )
     info = {"strike": strike.isoformat(), "provenance": prov}
+    funding = note_funding(lake, sheet, strike)
     has_coupon = sheet.solved_parameter()  # an airbag, a capital-protected note or an accumulator solves nothing
     desk = None
     if costs is not None:
         priced = sheet if coupon is None else sheet.with_solved(coupon)
         q = quote(
-            priced, ctx, control=None, n_paths=max(cfg.n_paths, 20_000), batch=cfg.batch, seed=cfg.seed, costs=costs
+            priced,
+            ctx,
+            control=None,
+            n_paths=max(cfg.n_paths, 20_000),
+            batch=cfg.batch,
+            seed=cfg.seed,
+            costs=costs,
+            funding=funding,
         )
         desk = q.desk.to_dict() if q.desk is not None else None
         info["policy"] = q.decision.label
@@ -153,7 +169,14 @@ def strike_trade(
             coupon, info["coupon_se"] = q.coupon_rate, q.coupon_rate_se
     elif coupon is None and has_coupon:
         q = quote(
-            sheet, ctx, model=cfg.model, control=None, n_paths=max(cfg.n_paths, 20_000), batch=cfg.batch, seed=cfg.seed
+            sheet,
+            ctx,
+            model=cfg.model,
+            control=None,
+            n_paths=max(cfg.n_paths, 20_000),
+            batch=cfg.batch,
+            seed=cfg.seed,
+            funding=funding,
         )
         coupon, info["coupon_se"], info["policy"] = q.coupon_rate, q.coupon_rate_se, q.decision.label
     info.update(coupon=coupon, seconds=time.perf_counter() - t0)
@@ -186,10 +209,18 @@ def filled_fixings(lake: Lake, names, start, end, calendar, as_of=None) -> tuple
 
 
 def _price(
-    trade: Trade, ctx, cfg: ReplayConfig, scales: dict, fixings: dict, factors=None, surface=None, ctx_override=None
+    trade: Trade,
+    ctx,
+    cfg: ReplayConfig,
+    scales: dict,
+    fixings: dict,
+    factors=None,
+    surface=None,
+    ctx_override=None,
+    funding: SpreadCurve | None = None,
 ):
     model_fix = {n: to_model_scale({n: fixings[n]}, scales[n])[n] for n in fixings}
-    book = Book([trade.to_position(model_fix)])
+    book = Book([trade.to_position(model_fix)], LinearEnv(funding={BANK: funding}) if funding is not None else None)
     use = ctx_override or ctx
     kw = {}
     if not isinstance(use, BasketContext):
@@ -202,11 +233,11 @@ def _price(
     return book.price(use, model=cfg.model, n_paths=cfg.n_paths, seed=cfg.seed, batch=cfg.batch, **kw)
 
 
-def _greeks(trade, ctx, cfg, scales, fixings, names):
+def _greeks(trade, ctx, cfg, scales, fixings, names, funding=None):
     """Base value and, per name, delta and gamma (per +1 % spot) on one simulation, and vega (per +1 vol point)."""
     h, out = cfg.h_spot, {}
     if not cfg.greeks:
-        base = _price(trade, ctx, cfg, scales, fixings)
+        base = _price(trade, ctx, cfg, scales, fixings, funding=funding)
         return base, out
     if isinstance(ctx, BasketContext):
         factors = [{n: 1.0 for n in names}]
@@ -214,7 +245,7 @@ def _greeks(trade, ctx, cfg, scales, fixings, names):
             factors += [{**factors[0], n: 1 + h}, {**factors[0], n: 1 - h}]
     else:
         factors = [1.0, 1 + h, 1 - h]
-    runs = _price(trade, ctx, cfg, scales, fixings, factors)
+    runs = _price(trade, ctx, cfg, scales, fixings, factors, funding=funding)
     base = runs[0]
     for i, n in enumerate(names):
         up, down = runs[1 + 2 * i].value, runs[2 + 2 * i].value
@@ -222,16 +253,18 @@ def _greeks(trade, ctx, cfg, scales, fixings, names):
         out[n] = {"delta": (up - down) / 2 * scale, "gamma": (up - 2 * base.value + down) * scale * scale}
         if cfg.model == "lv":
             if isinstance(ctx, BasketContext):
-                vu = _price(trade, ctx, cfg, scales, fixings, ctx_override=ctx.bumped(n, vol_shift=cfg.h_vol)).value
-                vd = _price(trade, ctx, cfg, scales, fixings, ctx_override=ctx.bumped(n, vol_shift=-cfg.h_vol)).value
+                hi, lo = ctx.bumped(n, vol_shift=cfg.h_vol), ctx.bumped(n, vol_shift=-cfg.h_vol)
+                vu = _price(trade, ctx, cfg, scales, fixings, ctx_override=hi, funding=funding).value
+                vd = _price(trade, ctx, cfg, scales, fixings, ctx_override=lo, funding=funding).value
             else:
-                vu = _price(trade, ctx, cfg, scales, fixings, surface=ShiftedSurface(ctx.surface, cfg.h_vol)).value
-                vd = _price(trade, ctx, cfg, scales, fixings, surface=ShiftedSurface(ctx.surface, -cfg.h_vol)).value
+                hi, lo = ShiftedSurface(ctx.surface, cfg.h_vol), ShiftedSurface(ctx.surface, -cfg.h_vol)
+                vu = _price(trade, ctx, cfg, scales, fixings, surface=hi, funding=funding).value
+                vd = _price(trade, ctx, cfg, scales, fixings, surface=lo, funding=funding).value
             out[n]["vega"] = (vu - vd) / 2 * (0.01 / cfg.h_vol)
     return base, out
 
 
-def _time_value(trade, ctx, cfg, scales, fixings, names, new_day):
+def _time_value(trade, ctx, cfg, scales, fixings, names, new_day, funding=None):
     """Yesterday's market moved to `new_day` with spot and term structure unchanged: yesterday's model spots as fixings."""
     extended = {n: dict(fixings[n]) for n in names}
     prev = max(max(f) for f in fixings.values())
@@ -243,7 +276,7 @@ def _time_value(trade, ctx, cfg, scales, fixings, names, new_day):
         moved = dataclasses.replace(ctx, valuation=new_day)
     else:
         moved = dataclasses.replace(ctx, valuation=new_day)
-    return _price(trade, moved, cfg, scales, extended, ctx_override=moved).value
+    return _price(trade, moved, cfg, scales, extended, ctx_override=moved, funding=funding).value
 
 
 @dataclass
@@ -368,7 +401,7 @@ def replay(
     schedule = [d for i, d in enumerate(all_days) if i % cfg.reval_every == 0 or d in must]
     seconds = {"market": 0.0, "value": 0.0, "greeks": 0.0, "leverage": 0.0}
     rows = []
-    previous = prev_ctx = prev_scales = prev_greeks = prev_value = prev_day = None
+    previous = prev_ctx = prev_scales = prev_greeks = prev_value = prev_day = prev_funding = None
     since_leverage = cfg.leverage_every
     cum_cash = 0.0
     T_rem_years = sheet.get("general.maturity_months") / 12
@@ -397,7 +430,8 @@ def replay(
             seconds["market"] += time.perf_counter() - t0
         provenance = prov
         t1 = time.perf_counter()
-        base, greeks = _greeks(trade, ctx, cfg, scales, fix, names)
+        funding = note_funding(lake, sheet, day)
+        base, greeks = _greeks(trade, ctx, cfg, scales, fix, names, funding)
         seconds["greeks"] += time.perf_counter() - t1
         cash = sum(v for d, v in paid_by_date.items() if (prev_day or strike) < d <= day)
         cum_cash += cash
@@ -434,7 +468,9 @@ def replay(
                         explain["vega"] += g["vega"] * float(new_v - old_v) * 100
                 old_fix = {n: {d: v for d, v in known[n].items() if d <= prev_day.isoformat()} for n in names}
                 explain["time"] = (
-                    _time_value(trade, prev_ctx, cfg, prev_scales, old_fix, names, day) + cash - prev_value
+                    _time_value(trade, prev_ctx, cfg, prev_scales, old_fix, names, day, prev_funding)
+                    + cash
+                    - prev_value
                 )
                 seconds["greeks"] += time.perf_counter() - t2
             row["explain"] = explain
@@ -449,6 +485,7 @@ def replay(
                 row["hedged_slippage"] = row["hedged_pnl"] - sum(hx.values())
         rows.append(row)
         previous, prev_ctx, prev_scales, prev_greeks, prev_value, prev_day = ctx, ctx, scales, greeks, base.value, day
+        prev_funding = funding
     daily = pd.DataFrame(rows)
     seconds["total"] = time.perf_counter() - t_all
     seconds["per_valuation"] = seconds["total"] / max(len(rows), 1)
@@ -555,7 +592,7 @@ def cost_table(
                 lake, sheet.underlyings, day, cfg, T_max=T, recalibrate=model == "slv", payment=sheet.payment_currency
             )
             t = time.perf_counter()
-            r = _price(trade, ctx, cfg, scales, fix)
+            r = _price(trade, ctx, cfg, scales, fix, funding=note_funding(lake, sheet, day))
             out["valuation"][f"{model}_{n}"] = {"seconds": time.perf_counter() - t, "value": r.value, "se": r.stderr}
     for n in particles:
         t = time.perf_counter()

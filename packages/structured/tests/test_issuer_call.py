@@ -25,7 +25,7 @@ from optlab.structured.script.timeline import build_timeline
 from optlab.structured.script.validate import validate
 
 N_PATHS = 100_000
-BIAS = 0.0010  # the policy's bias allowed on top of 4 SE, in units of the notional (10 bp)
+BIAS = 0.0005  # the policy's bias allowed on top of 4 SE, in units of the notional (5 bp)
 
 
 def callable_rc(c=0.06, calls=(0.5, 1.0, 1.5), T=2.0, step=0.5, state="", strike=1.0):
@@ -265,7 +265,7 @@ def test_the_same_seed_gives_the_same_price():
 
 def test_the_dual_bound_and_the_policy_bracket_the_pde():
     """Andersen-Broadie from continuations branched at each call date: a lower bound under the PDE, the policy's
-    value above it, and a gap of under 10 bp between them."""
+    value above it, and a gap between them within its error or 5 bp."""
     ref = callable_note(
         lambda p: np.minimum(p, 1.0),
         2.0,
@@ -278,7 +278,7 @@ def test_the_dual_bound_and_the_policy_bracket_the_pde():
     res = price(callable_rc(), bs(), FLAT, n_paths=N_PATHS, seed=11, dual={"n_outer": 1_000, "n_inner": 200})
     bound = res.timings["issuer_call"]["dual"]
     assert bound["lower"] < ref + 4 * bound["lower_se"]
-    assert -4 * bound["gap_se"] < bound["gap"] < 0.001
+    assert -4 * bound["gap_se"] < bound["gap"] < max(4 * bound["gap_se"], 5e-4)
     check(res, ref, "callable RC with its dual bound")
 
 

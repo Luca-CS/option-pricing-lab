@@ -128,7 +128,8 @@ Three layers.
   Every line is computed on the base's random numbers, and the coupon is solved on the client price. `defaults.py`
   holds the table of overs by group of underlyings and size, `reserves.py` what a trade freezes at issue.
 - **Book** (`portfolio.py`): positions on one shared simulation, with the book's Greeks. Also baskets of correlated
-  names (`multiasset.py`, SLV with one leverage per name), funded swaps (`cashflows.py`), past fixings for running
+  names (`multiasset.py`, SLV with one leverage per name), funded swaps and the notes'
+  discounting, on the sheet's spread or the bank's curve by tenor (`cashflows.py`), past fixings for running
   products, lifecycle events (`lifecycle.py`), the NYSE calendar, vol and skew bumps with exact derivatives
   (`surfaces.py`).
 - **Hedges** (`hedges/`, [ADR-0025](adr/0025-hedges-are-trades.md)): the instruments a desk hedges with, booked as

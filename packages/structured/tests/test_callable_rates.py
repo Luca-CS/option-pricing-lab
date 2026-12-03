@@ -174,3 +174,23 @@ def test_the_mean_reversion_is_the_cost_table_s_on_an_issuer_callable_only():
     assert "rates_mean_reversion" not in [f.name for f in parameters(preset("phoenix"))]
     assert resolve(None, preset("callable_phoenix")).inputs().rates_mean_reversion == pytest.approx(0.03)
     assert resolve(None, preset("phoenix")).inputs().rates_mean_reversion is None
+
+
+def test_the_equity_rate_correlation_s_band_is_shown_and_not_in_the_price():
+    """Beside the stochastic rates reserve: the move of the correlation against the desk, at no cost; the lines still sum
+    to the client price less the base."""
+    from optlab.structured.defaults import resolve
+    from optlab.structured.quote import quote
+
+    ctx = dataclasses.replace(flat_context(), rates={"a": 0.03, "sigma": 0.01, "rho": 0.1, "particles": 10_000})
+    sheet = preset("callable_phoenix", **{"wrapper.solve": "upfront"})
+    q = quote(sheet, ctx, n_paths=20_000, control=None, costs=resolve(None, sheet).inputs())
+    assert q.desk is not None  # noqa: S101 (narrows the type for pyright: the costs were asked)
+    keys = [c.key for c in q.desk.lines]
+    assert keys.index("rates_corr") == keys.index("rates") + 1
+    band = q.desk.line("rates_corr")
+    assert (
+        band.cost == 0.0 and band.gap is not None and band.gap > 2 * band.se
+    )  # one of the two moves is against the desk
+    assert "-0.20" in band.note and "+0.40" in band.note
+    assert sum(c.cost for c in q.desk.lines) == pytest.approx(q.desk.final_price - q.desk.base_price, abs=1e-9)
