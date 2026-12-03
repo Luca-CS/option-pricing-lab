@@ -340,6 +340,7 @@ class HedgesApi:
 
     def run_optimize(self, p: dict, f) -> dict:
         from optlab.risk.hedge import FAMILIES, Target, optimise
+        from optlab.server.risk_api import var_workers
         from optlab.server.tasks import envelope
 
         desk = self.desk
@@ -352,7 +353,7 @@ class HedgesApi:
         if p.get("targets"):
             targets = [Target(t["key"], float(t.get("value", 0.0)), float(t["tolerance"])) for t in p["targets"]]
         shocks, warnings = self._var_shocks(groups, ctx.valuation, int(p.get("var_days", 250)))
-        progress_step("hedge: the book and the candidates in one risk run")
+        progress_step("hedge: the book and the candidates in one risk run, then the control")
         run = optimise(
             groups,
             cands,
@@ -365,6 +366,7 @@ class HedgesApi:
             shocks,
             float(p.get("relative", 0.1)),
             float(p.get("floor", 1.0)),
+            var_workers(),
         )
         out = run.to_dict()
         out["candidates"] = len(cands)

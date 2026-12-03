@@ -29,6 +29,11 @@ from optlab.server.tasks import Frozen, envelope, register
 LOG = get_logger(__name__)
 
 
+def var_workers() -> int:
+    """The processes a history of moves is revalued on (the VaR, the optimizer's control): half the cores, 5 at most."""
+    return max(1, min(5, (os.cpu_count() or 2) // 2))
+
+
 class RiskApi:
     def __init__(self, desk):
         self.desk = desk
@@ -233,7 +238,7 @@ class RiskApi:
     # --- VaR ---
     def var(self, body: dict) -> dict:
         opts = body.get("options") or {}
-        workers = int(body.get("workers") or max(1, min(5, (os.cpu_count() or 2) // 2)))
+        workers = int(body.get("workers") or var_workers())
         return self._submit("var", {**body, "workers": workers}, opts)
 
     def run_var(self, body: dict, f: Frozen) -> dict:
