@@ -197,7 +197,7 @@ def test_the_exercise_bias_is_shown_on_a_sale_and_kept_back_on_a_purchase():
         assert abs(desk_of(q).final_price - target) < 1e-6
     shown, kept = desk_of(sold).line("exercise_bias"), desk_of(bought).line("exercise_bias")
     assert shown.cost == 0.0 and shown.coupon_bp == 0.0 and -0.3 < some(shown.gap) <= 0.0
-    assert 0.0 < kept.cost == kept.gap < 0.3 and some(kept.coupon_bp) > 0.0
+    assert 0.0 < kept.cost == some(kept.gap) < 0.3 and some(kept.coupon_bp) > 0.0
     plain = quote(
         _flat_sheet("callable_reverse_convertible", **{"wrapper.solve": "coupon"}),
         flat_context(),

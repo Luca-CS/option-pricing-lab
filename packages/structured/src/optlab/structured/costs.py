@@ -819,7 +819,7 @@ def with_exercise_bias(price, run, target: float | None, coupon_param: str | Non
         return got
     gap, gap_se = max(float(bound["gap_pct"]), 0.0), float(bound["gap_se_pct"])
     sells, moved = desk.side == "sell", 0.0
-    if not sells and x is not None:
+    if not sells and target is not None and x is not None:
         got = price(target + gap, x)  # what the desk pays for the rest of the price, the gap kept back
         moved = 1e4 * (got[2] - x) / coupon_scale
     desk = got[0]
