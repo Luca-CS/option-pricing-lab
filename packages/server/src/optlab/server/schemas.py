@@ -50,6 +50,9 @@ class PricingOptions(Body):
     sticky: Literal["moneyness", "strike", "model"] = "moneyness"
     costs: bool = True
     mix_band: bool = False
+    exercise_bias: bool = Field(
+        False, description="an issuer callable: the desk's line of the dual bound, a nested simulation (up to a minute)"
+    )
 
 
 class QuoteIn(Body):

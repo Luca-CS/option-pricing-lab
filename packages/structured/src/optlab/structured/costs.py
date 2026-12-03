@@ -805,6 +805,46 @@ def _with_rates_band(got, product, ctx, fmt, decision, profile, inputs, _target,
     return desk, base, x, se
 
 
+def with_exercise_bias(price, run, target: float | None, coupon_param: str | None, coupon_scale: float, anchor, dual):
+    """`price(target, anchor)` (a desk price) with the exercise bias of an issuer callable: how far the dual bound is below
+    the policy's value at the price's coupon, at most what the issuer could still save. The policy overstates the note,
+    which is on the desk's side when it sells: the line is shown and costs nothing. When it buys, the gap is against it,
+    and the coupon is solved again with it in the price. `run` prices the base (quote._pricer's), `dual` is the size of the bound's nested simulation."""
+    got = price(target, anchor)
+    desk, _, x, _ = got
+    (res,) = run([{} if x is None else {coupon_param: x}], dual=dual)
+    bound = res.timings.get("issuer_call", {}).get("dual")
+    if bound is None:
+        desk.warnings += [f"no exercise bias line: {w}" for w in res.warnings if w.startswith("no dual bound")]
+        return got
+    gap, gap_se = max(float(bound["gap_pct"]), 0.0), float(bound["gap_se_pct"])
+    sells, moved = desk.side == "sell", 0.0
+    if not sells and target is not None and x is not None:
+        got = price(target + gap, x)  # what the desk pays for the rest of the price, the gap kept back
+        moved = 1e4 * (got[2] - x) / coupon_scale
+    desk = got[0]
+    if not sells:
+        desk.final_price -= gap
+        desk.final_se = float(np.hypot(desk.final_se, gap_se))
+    desk.lines.append(
+        CostLine(
+            "exercise_bias",
+            "Exercise bias (shown, not in the price)" if sells else "Exercise bias",
+            "model",
+            0.0 if sells else gap,
+            gap_se,
+            moved if x is not None else None,
+            note=(
+                f"the issuer's policy against the dual bound ({bound['outer']:,} paths, {bound['inner']} continuations at each call): "
+                f"the note is worth at most {gap:.3f} % less under the issuer's best calls"
+                + (", on the desk's side" if sells else "")
+            ),
+            gap=-gap if sells else gap,
+        )
+    )
+    return got
+
+
 def _desk_price(
     product,
     ctx,

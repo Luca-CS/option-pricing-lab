@@ -48,7 +48,8 @@ random numbers had to stay as they are, and a script without a call had to keep 
     decided by the base's policy on the frozen spot, so a theta holds no lapsed option.
 - **The dual bound, on request.** Andersen-Broadie's lower bound, from inner continuations branched at each call date
   from each outer path's history, so any path dependence of the script is kept. It is computed on a single name, under a model without a variance process. Its gap to
-  the policy's value is what the policy may leave to the issuer, a reserve candidate.
+  the policy's value is what the policy may leave to the issuer. A quote asks for it as a line of the desk price (`exercise_bias`). The policy overstates the
+  note, so the line is shown and costs nothing when the desk sells; when the desk buys, the gap is kept back in the price and the coupon is solved again with it.
 - **The class.** `issuer_callable` (the autocall keeps `callable`), priced by local vol Monte Carlo with the policy,
   SLV as its provision.
 
@@ -63,8 +64,8 @@ random numbers had to stay as they are, and a script without a call had to keep 
 
 ## Limits
 
-- No reserve for the exercise bias: the dual bound measures it on request, single names only, and no line carries it. It is
-  a library call (`dual=True`), not a job of the desk.
+- The exercise bias line rests on the dual bound: single names, local vol, notes. Its gap holds the noise of the continuations, so it is an upper bound of the bias
+  (`reports/pricing.md`). It is asked for, as it can double a quote's time.
 - One regression per call date: no separate fit by knock-in state (the state holds the flag, and the hinges follow the barrier).
 - The unwinding is an estimate from the Greeks (futures or cash, OTC vanillas, swaps, deposits), not the closing of the book's own hedges.
 - A replay takes the issuer's decision on each notice date, on that date's market and under its own model; a note on the rates alone is then decided under

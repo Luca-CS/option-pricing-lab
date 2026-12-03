@@ -124,6 +124,17 @@ The bounded shape removes the extrapolation of the pseudo-quote fit below (a wei
 
 A cubic in the spot alone missed the callable Phoenix by 7 SE: its continuation has kinks at the coupon and knock-in barriers, which the hinges follow.
 
+**The exercise bias** is a line of the desk price on request (`exercise_bias`): the gap from the policy's value to the dual bound, at the price's coupon. It costs nothing on a sale, where the
+policy's value is the conservative one, and is kept back on a purchase. On the SPX calibration, local vol, 100,000 paths, in % of notional, with 1,000 outer paths and 200 continuations (and with 500 and 100, the size under 100,000 paths):
+
+| Note | Gap | Time |
+|---|---|---|
+| Callable RC | 0.084 ± 0.007 (0.149) | 42 s |
+| Callable BRC | 0.123 ± 0.009 (0.188) | 63 s |
+| Callable Phoenix | 0.146 ± 0.009 (0.250) | 53 s |
+
+Half the continuations, and the gap is 1.5 to 1.8 times as wide: much of it is their own noise, so the line bounds the bias from above. Against the PDE above, the policy itself is within 5 bp.
+
 **The coupon** is solved by refitting the policy at each pass until it moves by less than 0.1 bp a year: four passes on the callable Phoenix.
 
 **Stochastic rates** ([ADR-0027](../docs/architecture/adr/0027-hybrid-models-as-provisions.md)).

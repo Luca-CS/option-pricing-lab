@@ -285,6 +285,11 @@ export default function Builder() {
                         checked={Boolean(options.slv_vega)}
                         onChange={(e) => setOptions({ ...options, slv_vega: e.currentTarget.checked })}
                       />
+                      <Switch
+                        label="Exercise bias of an issuer callable (dual bound: up to a minute more)"
+                        checked={Boolean(options.exercise_bias)}
+                        onChange={(e) => setOptions({ ...options, exercise_bias: e.currentTarget.checked })}
+                      />
                     </Stack>
                   </Accordion.Panel>
                 </Accordion.Item>

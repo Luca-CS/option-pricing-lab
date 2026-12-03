@@ -1067,6 +1067,7 @@ class Desk:
             "sticky": opts.get("sticky", "moneyness"),
             "costs": bool(opts.get("costs", True)),
             "mix_band": (0.0, 0.25, 0.5, 0.75) if opts.get("mix_band") else None,
+            "exercise_bias": bool(opts.get("exercise_bias", False)),
             "control_paths": min(int(opts.get("n_paths") or n_paths), 100_000),
         }
 
@@ -1092,6 +1093,7 @@ class Desk:
             mix_band=None if isinstance(qctx, BasketContext) else o["mix_band"],
             costs=costs,
             funding=self.note_funding(sheet, qctx.valuation),
+            exercise_bias=o["exercise_bias"],
         )
         return q, basket
 
