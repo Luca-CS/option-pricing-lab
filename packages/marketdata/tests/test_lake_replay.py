@@ -1,17 +1,21 @@
 """Replay of a book on fixings. Offline, the fixings are built so that the knock-in and the call have known dates, which an
 independent reading of the levels confirms. The same checks on real closes run in `optlab lake replay run`."""
 
+import dataclasses
 import datetime as dt
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from optlab.core.snapshot import to_model_scale
 from optlab.marketdata.lake import Lake
 from optlab.marketdata.replay import (
     ReplayConfig,
     cost_table,
     filled_fixings,
+    issuer_decisions,
+    market_for,
     replay,
     replay_book,
     strike_trade,
@@ -19,6 +23,7 @@ from optlab.marketdata.replay import (
 )
 from optlab.marketdata.synthetic import derive_all, fill_observed, price_paths
 from optlab.structured import CALENDARS, preset
+from optlab.structured.portfolio import Book, Position
 
 STRIKE = dt.date(2020, 1, 15)
 CFG = ReplayConfig(n_paths=2000, batch=2000, reval_every=20)
@@ -76,6 +81,55 @@ def phoenix(lake):
     sheet = preset("phoenix", **{"general.maturity_months": 24, "coupon.barrier": 0.7, "downside.barrier": 0.6})
     trade, info = strike_trade(lake, "PHX-TEST", sheet, STRIKE, 1.0, CFG)
     return trade, info, replay(lake, trade, cfg=CFG, inception=info)
+
+
+def test_the_issuer_calls_where_the_note_is_worth_more_going_on(lake):
+    """The closes fall to 60 % in March 2020, are back at the initial fixing in October and well above it in 2021: the issuer
+    keeps the note in 2020, calls it in 2021, and the life ends there with the call price."""
+    sheet = preset(
+        "callable_reverse_convertible", **{"general.maturity_months": 24, "issuer_call.first_call_months": 3}
+    )
+    trade, info = strike_trade(lake, "RC-CALL", sheet, STRIKE, 1.0, CFG)
+    r = replay(lake, trade, cfg=CFG, inception=info)
+    assert [d.called for d in r.decisions] == [False] * (len(r.decisions) - 1) + [True]
+    assert r.decisions[0].gap < -10 < 0 < r.decisions[-1].gap
+    given = r.trade.term_sheet().get("issuer_call.notice_given")
+    assert given == r.decisions[-1].notice and given.year == 2021
+    called = next(e for e in r.events if e.kind == "called")
+    assert called.date.isoformat() == r.decisions[-1].call_date and called.amount == pytest.approx(100.0)
+    assert not [e for e in r.events if e.kind == "matured"]
+    coupons = [e.amount for e in r.events if e.kind == "coupon_paid"]
+    assert r.reconciliation["cash_booked"] == pytest.approx(sum(coupons) + 100.0) and len(coupons) == len(r.decisions)
+    assert r.summary()["issuer_decisions"][-1]["called"] is True
+    again = replay(lake, r.trade, cfg=CFG)  # the notice is on the sheet: nothing left to decide, the same life
+    assert again.decisions == [] and [e.kind for e in again.events] == [e.kind for e in r.events]
+
+
+def test_the_issuer_s_last_decision_against_replication(lake):
+    """With one call left, the note going on is European: its value on the notice date by replication on the smile, against
+    the replay's path model; called, it is its coupon and its price discounted."""
+    sheet = preset(
+        "callable_reverse_convertible", **{"general.maturity_months": 12, "issuer_call.first_call_months": 9}
+    )
+    cfg = dataclasses.replace(CFG, n_paths=20_000, batch=10_000)
+    trade, _ = strike_trade(lake, "RC-LAST", sheet, STRIKE, 1.0, cfg, coupon=0.10)
+    known, _ = filled_fixings(lake, ("SPX",), STRIKE, dt.date(2020, 12, 31), "nyse")
+    (d,) = issuer_decisions(lake, trade, dt.date(2020, 12, 31), cfg, known)
+    ctx, scales, _ = market_for(lake, ("SPX",), d.notice, cfg)
+    seen = to_model_scale({"SPX": {k: v for k, v in known["SPX"].items() if k <= d.notice.isoformat()}}, scales["SPX"])
+    struck = trade.term_sheet()
+    plain = preset(
+        "reverse_convertible",
+        **{
+            f"general.{k}": struck.get(f"general.{k}")
+            for k in ("maturity_months", "strike_date", "calendar", "pay_lag")
+        },
+        **{"wrapper.solve": "upfront", "coupon.rate": 0.10, "coupon.frequency_months": 3},
+    )
+    going_on = Book([Position("on", plain, fixings=seen)]).price(ctx)
+    called = Book([Position("called", struck, fixings=seen, decided=(d.call_date, True))]).price(ctx)
+    assert going_on.method == "replication"
+    assert abs(d.gap - (going_on.value - called.value)) <= 4 * d.se + 0.10, (d, going_on.value, called.value)
 
 
 @pytest.mark.slow

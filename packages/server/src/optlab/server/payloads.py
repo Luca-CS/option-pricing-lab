@@ -1374,6 +1374,15 @@ class ReplayHedged(Doc):
     slippage: float
 
 
+class IssuerDecision(Doc):
+    """What the issuer of a callable does on a notice date: the note going on minus called, in % of notional, that day."""
+
+    notice: str
+    call_date: str
+    gap: Estimate
+    called: bool
+
+
 class Replay(Doc):
     """A trade's life on real closes (job `replay`, and its stored copy): its value and cash each valuation day, its
     events, the P&L explained by the Greeks with what they leave, and the reserve released."""
@@ -1391,6 +1400,7 @@ class Replay(Doc):
     provenance: dict[str, Any] = {}
     seconds: dict[str, Any] = {}
     hedged: ReplayHedged | None = None
+    issuer_decisions: list[IssuerDecision] = []
 
 
 class ScriptCheck(Doc):
