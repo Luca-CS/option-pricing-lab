@@ -16,6 +16,7 @@ const recording: Recording = {
       status: 202,
       body: { job_id: "J1" },
     },
+    "GET /api/v1/jobs/J0": { status: 200, body: { ...job, id: "J0" } },
   },
   jobs: { J1: job },
   refs: { quote: "Q1", preset: "phoenix" },
@@ -67,6 +68,11 @@ describe("the demo's transport", () => {
     expect(running.progress).toBeGreaterThan(0);
     now += RUN_SECONDS * 1000;
     expect(await (await at("/api/v1/jobs/J1")).json()).toEqual(job);
+  });
+
+  it("gives a job run before the pages opened, as a page read it", async () => {
+    expect(await (await at("/api/v1/jobs/J0")).json()).toEqual({ ...job, id: "J0" });
+    expect((await at("/api/v1/jobs/J9")).status).toBe(404);
   });
 
   it("ends the profile's session on sign-out", async () => {

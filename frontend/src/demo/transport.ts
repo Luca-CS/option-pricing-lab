@@ -82,6 +82,12 @@ function problem(status: number, title: string, detail: string): Response {
   return answer(status, { type: "about:blank", title, status, detail });
 }
 
+/** A job of the recording: one its pages submitted, or one run before they opened and read by a page since. */
+function recordedJob(rec: Recording, id: string): Record<string, unknown> | undefined {
+  const read = rec.answers[requestKey("GET", `/api/v1/jobs/${encodeURIComponent(id)}`)];
+  return (rec.jobs[id] ?? (read?.status === 200 ? read.body : undefined)) as Record<string, unknown> | undefined;
+}
+
 /** A recorded job as it stands now: running while its replay lasts, then as the desk returned it. */
 function jobNow(id: string, job: Record<string, unknown>): Record<string, unknown> {
   const t0 = started.get(id);
@@ -114,7 +120,7 @@ export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): P
   const job = method === "GET" ? /^\/api\/v1\/jobs\/([^/]+)$/.exec(path) : null;
   if (job) {
     const id = decodeURIComponent(job[1] ?? "");
-    const recorded = rec.jobs[id] as Record<string, unknown> | undefined;
+    const recorded = recordedJob(rec, id);
     return recorded
       ? answer(200, jobNow(id, recorded))
       : problem(404, "Not in the demo", "The recorded session holds no such job.");
@@ -148,7 +154,7 @@ class DemoEvents {
 
   constructor(url: string) {
     const id = decodeURIComponent(/\/jobs\/([^/]+)\/events/.exec(url)?.[1] ?? "");
-    void current().then((rec) => this.replay(id, rec?.jobs[id] as Record<string, unknown> | undefined));
+    void current().then((rec) => this.replay(id, rec ? recordedJob(rec, id) : undefined));
   }
 
   private emit(type: string, data: unknown): void {

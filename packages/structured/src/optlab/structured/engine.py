@@ -56,6 +56,7 @@ class Evaluation:
     controls: tuple = ()  # (name, time, forward): S(t) / F(t) - 1 has mean zero, a control variate
     ramps: dict | None = None  # (event index, line) -> Ramp: digitals read as call spreads
     policy: Any = None  # the issuer's call (exercise.Policy): fitted on a pilot by run() when the script has one
+    policy_key: str | None = None  # evaluations of one key share a policy fitted on the first, under its own factor
 
 
 @dataclass
@@ -342,7 +343,8 @@ def discount_of(fmt, market):
 def with_policies(model, market, name, times, n_paths, seed, spot0, history, evaluations, sim_kwargs, share=False):
     """Evaluations of a script with the issuer's call get a policy fitted on a pilot batch of its own seed (NumPy
     paths, whatever the engine): one per program and parameters, fitted on its evaluation without a spot
-    factor or ramps and kept by the others (a spot bump keeps the base's policy). With `share`, the first
+    factor or ramps and kept by the others (a spot bump keeps the base's policy); those with a `policy_key` share one
+    per key, fitted on the first (a large move needs the policy of where it lands). With `share`, the first
     evaluation's policy is every evaluation's (a coupon solved under one policy stays affine). Returns the evaluations
     and what the pilot cost, or None when no evaluation needed one."""
     need = [i for i, ev in enumerate(evaluations) if ev.policy is None and ev.program.has_issuer_call]
@@ -355,12 +357,13 @@ def with_policies(model, market, name, times, n_paths, seed, spot0, history, eva
     groups: dict = {}
     for i in need:
         ev = evaluations[i]
-        key = (id(ev.program),) if share else (id(ev.program), tuple(sorted(ev.params.items())))
+        key = (id(ev.program),) if share else (id(ev.program), tuple(sorted(ev.params.items())), ev.policy_key)
         groups.setdefault(key, []).append(i)
     out = list(evaluations)
     for members in groups.values():
         plain = [i for i in members if _no_change(evaluations[i].spot_factor) and not evaluations[i].ramps]
-        base = evaluations[(plain or members)[0]]
+        first = members if evaluations[members[0]].policy_key is not None else plain or members
+        base = evaluations[first[0]]
         flows = Evaluator(base.program, base.timeline, base.params, 0.0, base.check_redemption).run(
             _scaled(scenario, base.spot_factor)
         )

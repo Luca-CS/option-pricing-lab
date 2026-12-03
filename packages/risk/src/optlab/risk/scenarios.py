@@ -172,7 +172,8 @@ def run(
         for s in scenarios:
             flags[s.name].update({f"{g.label}:{k}": v for k, v in _arbitrage_flags(g.ctx, s.shock, env).items()})
         with progress.part(g_i, len(groups)):
-            r = run_group_safe(g, shocks, None, settings, env)
+            # the issuer's best call under each scenario, not the base's policy read far from where it was fitted
+            r = run_group_safe(g, shocks, None, settings, env, refit={k: k for k in shocks})
         for i, name in enumerate(r.names):
             positions.append(
                 {

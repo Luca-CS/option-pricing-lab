@@ -417,6 +417,16 @@ def at_call(program, event: int, exercise: bool):
     return dc.replace(program, events=tuple(events))
 
 
+def decided_call(program, date: str, exercise: bool):
+    """The program with its issuer's call of `date` decided (`at_call`), the event found by its date."""
+    from optlab.structured.script.nodes import _calls
+
+    for k, ev in enumerate(program.events):
+        if str(getattr(ev.when, "value", "")) == date and _calls(ev.body):
+            return at_call(program, k, exercise)
+    raise ValueError(f"no issuer's call on {date} in this product")
+
+
 def next_calls(program, timeline) -> list[int]:
     """The events with an issuer's call still open (observation on or after the valuation date), in order."""
     from optlab.structured.script.nodes import _calls

@@ -147,13 +147,31 @@ class ProposalIn(Body):
     indexes: list[int] | None = Field(None, max_length=200, description="the proposal's rows to book (none: all)")
 
 
+SpotMoves = list[Annotated[float, Field(ge=-0.9, le=2.0)]]
+VolMoves = list[Annotated[float, Field(ge=-0.5, le=0.5)]]
+BpMoves = list[Annotated[float, Field(ge=-1000, le=1000)]]
+
+
+class RevaluationIn(Body):
+    """Where to value each note again: a date (none: the market's) and the moves there, every combination of them (at most
+    120)."""
+
+    date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="a business day, until the notice date")
+    spots: SpotMoves = Field([0.0], min_length=1, max_length=11, description="relative, every underlying together")
+    vols: VolMoves = Field([0.0], min_length=1, max_length=5, description="absolute: 0.01 is a vol point")
+    rates: BpMoves = Field([0.0], min_length=1, max_length=5, description="basis points, discounts and forwards")
+    spreads: BpMoves = Field([0.0], min_length=1, max_length=5, description="basis points on the issuer's spread")
+
+
 class CallReviewIn(Body):
     trade_ids: list[str] | None = Field(None, max_length=200, description="the notes to review (none: every live one)")
+    at: RevaluationIn | None = Field(None, description="both branches again at a later date, on moved markets")
     options: PricingOptions = Field(default_factory=lambda: PricingOptions.model_validate({}))
 
 
 class CallIn(Body):
     call_date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="the next call date, as a check")
+    job_id: str | None = Field(None, max_length=64, description="the review it was decided on, kept with the call")
 
 
 class MarkIn(Body):

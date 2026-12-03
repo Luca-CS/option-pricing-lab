@@ -333,6 +333,12 @@ async function structurerAndTrader(page: Page, browser: Browser, admin: Admin, b
   ]) {
     await visit(traderPage, t, to);
   }
+  // the callable's two branches on the spots of the page's form: the demo's "Value there" replays it
+  await visit(traderPage, t, `/trading/calls?callJob=${e(callJob)}`);
+  await traderPage.getByRole("button", { name: "In full" }).first().click();
+  await traderPage.getByRole("button", { name: "Value there" }).click();
+  await expect(traderPage.getByRole("columnheader", { name: "Spot −30 %" })).toBeVisible({ timeout: 600_000 });
+  await settle(traderPage, t);
   // the book valued as its button does (quick): the demo's "Value the book", and the home's "Revalue the book" (the
   // same request), replay it
   await visit(traderPage, t, "/trading/book");

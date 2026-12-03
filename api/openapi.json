@@ -8306,6 +8306,19 @@
             ],
             "title": "Call Date",
             "description": "the next call date, as a check"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id",
+            "description": "the review it was decided on, kept with the call"
           }
         },
         "additionalProperties": false,
@@ -8351,6 +8364,17 @@
             ],
             "title": "Trade Ids",
             "description": "the notes to review (none: every live one)"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevaluationIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "both branches again at a later date, on moved markets"
           },
           "options": {
             "$ref": "#/components/schemas/PricingOptions"
@@ -14497,6 +14521,87 @@
         "title": "Reserves",
         "description": "What the trade froze at issue: the desk price over the base, line by line (% of nominal)."
       },
+      "RevaluationIn": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date",
+            "description": "a business day, until the notice date"
+          },
+          "spots": {
+            "items": {
+              "type": "number",
+              "maximum": 2.0,
+              "minimum": -0.9
+            },
+            "type": "array",
+            "maxItems": 11,
+            "minItems": 1,
+            "title": "Spots",
+            "description": "relative, every underlying together",
+            "default": [
+              0.0
+            ]
+          },
+          "vols": {
+            "items": {
+              "type": "number",
+              "maximum": 0.5,
+              "minimum": -0.5
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Vols",
+            "description": "absolute: 0.01 is a vol point",
+            "default": [
+              0.0
+            ]
+          },
+          "rates": {
+            "items": {
+              "type": "number",
+              "maximum": 1000.0,
+              "minimum": -1000.0
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Rates",
+            "description": "basis points, discounts and forwards",
+            "default": [
+              0.0
+            ]
+          },
+          "spreads": {
+            "items": {
+              "type": "number",
+              "maximum": 1000.0,
+              "minimum": -1000.0
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Spreads",
+            "description": "basis points on the issuer's spread",
+            "default": [
+              0.0
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RevaluationIn",
+        "description": "Where to value each note again: a date (none: the market's) and the moves there, every combination of them (at most\n120)."
+      },
       "RiskGrid": {
         "properties": {
           "strike_labels": {
@@ -18402,7 +18507,7 @@
       },
       "CallBranch": {
         "additionalProperties": true,
-        "description": "The note priced one way: its value in % of notional, its SE, its delta (currency per 1 % of the spot).",
+        "description": "The note priced one way: its value in % of notional, its SE, and its Greeks in currency for the trade's quantity:\ndelta per 1 % of the spots together (and of each), vega per vol point, rho and the issuer's spread per basis point.",
         "properties": {
           "value": {
             "title": "Value",
@@ -18423,13 +18528,131 @@
           "delta": {
             "title": "Delta",
             "type": "number"
+          },
+          "vega": {
+            "title": "Vega",
+            "type": "number"
+          },
+          "rho": {
+            "title": "Rho",
+            "type": "number"
+          },
+          "spread": {
+            "title": "Spread",
+            "type": "number"
+          },
+          "deltas": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Deltas",
+            "type": "object"
           }
         },
         "required": [
           "value",
-          "delta"
+          "delta",
+          "vega",
+          "rho",
+          "spread",
+          "deltas"
         ],
         "title": "CallBranch",
+        "type": "object"
+      },
+      "CallCell": {
+        "additionalProperties": true,
+        "description": "The note at the revaluation's date on one market: the moves, both branches in % of notional, the decision there.",
+        "properties": {
+          "spot": {
+            "title": "Spot",
+            "type": "number"
+          },
+          "vol": {
+            "title": "Vol",
+            "type": "number"
+          },
+          "rates": {
+            "title": "Rates",
+            "type": "number"
+          },
+          "spread": {
+            "title": "Spread",
+            "type": "number"
+          },
+          "going_on": {
+            "title": "Going On",
+            "type": "number"
+          },
+          "called": {
+            "title": "Called",
+            "type": "number"
+          },
+          "gap": {
+            "$ref": "#/components/schemas/Estimate"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spot",
+          "vol",
+          "rates",
+          "spread",
+          "going_on",
+          "called",
+          "gap",
+          "decision"
+        ],
+        "title": "CallCell",
+        "type": "object"
+      },
+      "CallProbability": {
+        "additionalProperties": true,
+        "properties": {
+          "call_date": {
+            "title": "Call Date",
+            "type": "string"
+          },
+          "pay_date": {
+            "title": "Pay Date",
+            "type": "string"
+          },
+          "probability": {
+            "title": "Probability",
+            "type": "number"
+          }
+        },
+        "required": [
+          "call_date",
+          "pay_date",
+          "probability"
+        ],
+        "title": "CallProbability",
+        "type": "object"
+      },
+      "CallRevaluation": {
+        "additionalProperties": true,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/CallCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "cells"
+        ],
+        "title": "CallRevaluation",
         "type": "object"
       },
       "CallReview": {
@@ -18486,6 +18709,18 @@
             "default": null,
             "title": "Pay Date"
           },
+          "notice_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notice Date"
+          },
           "going_on": {
             "anyOf": [
               {
@@ -18519,6 +18754,39 @@
             ],
             "default": null
           },
+          "unwind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallUnwind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "revaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallRevaluation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "decision": {
             "anyOf": [
               {
@@ -18534,6 +18802,13 @@
           "note": {
             "title": "Note",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -18541,6 +18816,74 @@
           "note"
         ],
         "title": "CallReviewRow",
+        "type": "object"
+      },
+      "CallSchedule": {
+        "additionalProperties": true,
+        "description": "The probability of a call at each date to come, under the issuer's policy fitted today, and the dates expected.",
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallProbability"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "called": {
+            "title": "Called",
+            "type": "number"
+          },
+          "expected_call": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Call"
+          },
+          "expected_end": {
+            "title": "Expected End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "called",
+          "expected_end"
+        ],
+        "title": "CallSchedule",
+        "type": "object"
+      },
+      "CallUnwind": {
+        "additionalProperties": true,
+        "description": "What leaving the hedges of a called note costs: in currency, in % of notional, risk by risk.",
+        "properties": {
+          "cost": {
+            "title": "Cost",
+            "type": "number"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "number"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/UnwindLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cost",
+          "percent",
+          "lines"
+        ],
+        "title": "CallUnwind",
         "type": "object"
       },
       "EodDay": {
@@ -19223,6 +19566,36 @@
           "result"
         ],
         "title": "TradeValuation",
+        "type": "object"
+      },
+      "UnwindLine": {
+        "additionalProperties": true,
+        "description": "One risk the call frees and the cost of closing it, at the cost table's half-spread.",
+        "properties": {
+          "risk": {
+            "title": "Risk",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "instrument": {
+            "title": "Instrument",
+            "type": "string"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "number"
+          }
+        },
+        "required": [
+          "risk",
+          "amount",
+          "instrument",
+          "cost"
+        ],
+        "title": "UnwindLine",
         "type": "object"
       },
       "VarStats": {
