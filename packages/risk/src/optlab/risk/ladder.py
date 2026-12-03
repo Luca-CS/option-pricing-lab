@@ -233,7 +233,9 @@ def ladder(
         aliases = [m for m in measures if "__alias__" in m.weights]
         real = [m for m in measures if "__alias__" not in m.weights]
         with progress.part(g_i, len(groups)):
-            run = run_group_safe(g, shocks, real, settings, env)
+            # around a point of the ladder, the issuer's call is decided by that point's policy (the point 0: the base's)
+            away = {k: k.split("|")[-1] for k in shocks if k != "base" and not k.endswith(f"@{0.0:+.4f}")}
+            run = run_group_safe(g, shocks, real, settings, env, refit=away)
         for m in aliases:  # the point 0's Greeks, shared by the rules
             src = next(k for k in m.weights if k != "__alias__")
             run.measures[m.name] = run.measures[src]

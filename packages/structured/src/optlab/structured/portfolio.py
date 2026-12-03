@@ -26,6 +26,7 @@ from optlab.structured.cashflows import Note, Swap
 from optlab.structured.compiler import compile_sheet
 from optlab.structured.context import PricingContext
 from optlab.structured.engine import Evaluation
+from optlab.structured.exercise import decided_call
 from optlab.structured.greeks import ShiftedSurface, _recalibrated_slv
 from optlab.structured.hedges import Instrument, LinearEnv
 from optlab.structured.hedges.instruments import BANK, Vanilla
@@ -89,6 +90,7 @@ class Position:
     fmt: str | None = None  # note or swap; a term sheet carries its own
     calendar: object = None  # scripts only: business days of their windows (a term sheet carries its own)
     open_from: dt.date | None = None  # an issuer callable rolled to a later date: its calls are open from this one
+    decided: tuple[str, bool] | None = None  # one issuer's call decided: (its date, exercised or left out)
 
     def compiled(self, valuation, funding=None):
         """(program, wrapper, calendar) of the position; `funding`: the bank's curve, for a note on it."""
@@ -101,6 +103,8 @@ class Position:
             sheet = product
             compiled = compile_sheet(product, valuation, open_from=self.open_from)
             program, cal = compiled.program, compiled.calendar
+            if self.decided is not None:
+                program = decided_call(program, *self.decided)
         else:
             sheet = None
             program = validate(parse(product) if isinstance(product, str) else product)

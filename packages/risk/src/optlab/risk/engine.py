@@ -13,6 +13,11 @@ correlation and the roll need a simulation of their own, still on the same seed.
 `Measure`s are linear combinations of shocks (a central delta is (up - down) / 2), evaluated on the paired paths. Their pairs
 are kept only until every shock they read is valued.
 
+An issuer callable keeps the base's exercise policy under every shock: to first order the issuer's best call does not move,
+and the Greeks carry no regression noise. A large move lands where the base's pilot rarely goes, and its policy there is an
+extrapolation; the shocks named in `refit` get a policy fitted where they land, one per key ({shock: key}), so the shocks
+around one point of a ladder share that point's.
+
 A product already struck keeps its fixings; a product struck today keeps today's spot as its initial fixing. The roll moves
 the valuation date by business days with the market frozen in remaining maturity, adds the frozen spot as the fixing of every
 day it crosses, and counts what is paid on those days as cash: value + cash is what the desk holds after the roll.
@@ -338,7 +343,9 @@ class _Group:
     cash_since: float | None
     keep_pairs: bool
     slv_cache: dict = field(default_factory=dict)
-    policies: list | None = None  # the issuer's call policy of each position, the base's, kept by every shock
+    policies: list | None = None  # the issuer's call policy of each position, the base's, kept by every other shock
+    refit: dict = field(default_factory=dict)  # {shock: key}: the shocks with a policy of their own, one per key
+    refitted: dict = field(default_factory=dict)  # {key: the policy of each position}
 
     @property
     def n_linear(self) -> int:
@@ -388,10 +395,12 @@ def run_group(
     env: RiskEnv | None = None,
     cash_since: float | None = None,
     keep_pairs: bool = False,
+    refit: dict | None = None,
 ) -> GroupRun:
     """Every shock of `shocks` ({name: Shock}; "base" is added) on one group. `cash_since` (< 0, years) counts what is paid in
     (cash_since, 0] as cash in every value, as after a roll (the P&L cascade moves the valuation date itself); `keep_pairs`
-    keeps the base's pair values per position in `GroupRun.pairs`."""
+    keeps the base's pair values per position in `GroupRun.pairs`; `refit` ({shock: key}) names the shocks that fit the
+    issuer's call policy again."""
     t_start = time.perf_counter()
     settings = settings or RiskSettings()
     env = env or RiskEnv()
@@ -402,6 +411,7 @@ def run_group(
         if missing:
             raise KeyError(f"measure {m.name} reads unknown shock(s) {', '.join(sorted(missing))}")
     g = _group(group, shocks, measures, settings, env, cash_since, keep_pairs)
+    g.refit = {k: v for k, v in (refit or {}).items() if k != "base"}
     if not g.base_items:  # instruments only: closed forms, no simulation
         for k in ["base", *[k for k in shocks if k != "base"]]:
             vals = g.linear_values(k)
@@ -582,10 +592,20 @@ def _evaluations(g: _Group, members, items, since, market, times, moved_markets,
             pv = pv_note if isinstance(it["fmt"], Note) else pv_market
             fmt = it["fmt"] if pv is None and since is None else RiskFormat(it["fmt"], pv, since)
             j = len(evaluations) % max(len(items), 1)
-            policy = g.policies[j] if g.policies else None
+            key = g.refit.get(m)
+            kept = g.policies if key is None else g.refitted.get(key)
             evaluations.append(
                 Evaluation(
-                    it["program"], it["timeline"], it["pos"].params, fmt, N, g.smooth, True, factor, policy=policy
+                    it["program"],
+                    it["timeline"],
+                    it["pos"].params,
+                    fmt,
+                    N,
+                    g.smooth,
+                    True,
+                    factor,
+                    policy=kept[j] if kept else None,
+                    policy_key=key,
                 )
             )
         layout.append(m)
@@ -629,6 +649,10 @@ def _simulate(g: _Group, members: list, sim_ctx, items: list, since, fx: dict) -
     if g.policies is None and "base" in layout:  # the base's simulation runs first: its policies serve every shock
         b, n_pos = layout.index("base"), len(items)
         g.policies = [t.policy for t in totals[b * n_pos : (b + 1) * n_pos]]
+    for b, m in enumerate(layout):
+        key = g.refit.get(m)
+        if key is not None and key not in g.refitted:
+            g.refitted[key] = [t.policy for t in totals[b * len(items) : (b + 1) * len(items)]]
     run = g.run
     run.simulations += 1
     run.timings.append({k: v for k, v in timings.items() if isinstance(v, (int, float, str))})
@@ -674,16 +698,17 @@ def run_group_safe(
     measures: list | None = None,
     settings: RiskSettings | None = None,
     env: RiskEnv | None = None,
+    refit: dict | None = None,
 ) -> GroupRun:
     """`run_group`, except that a replicated group whose shocked surface is in butterfly arbitrage (replication refuses it) is
     valued by local vol Monte Carlo instead, with a warning."""
     settings = settings or RiskSettings()
     try:
-        return run_group(group, shocks, measures, settings, env)
+        return run_group(group, shocks, measures, settings, env, refit=refit)
     except ValueError as exc:
         if "arbitrage" not in str(exc) or settings.model is not None:
             raise
-        run = run_group(group, shocks, measures, dataclasses.replace(settings, model="lv"), env)
+        run = run_group(group, shocks, measures, dataclasses.replace(settings, model="lv"), env, refit=refit)
         run.warnings.append(
             f"replication refused a shocked surface ({exc}): the group is valued by local vol Monte Carlo"
         )

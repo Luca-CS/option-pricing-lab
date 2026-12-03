@@ -1550,22 +1550,82 @@ class CallList(Doc):
 
 
 class CallBranch(Doc):
-    """The note priced one way: its value in % of notional, its SE, its delta (currency per 1 % of the spot)."""
+    """The note priced one way: its value in % of notional, its SE, and its Greeks in currency for the trade's quantity:
+    delta per 1 % of the spots together (and of each), vega per vol point, rho and the issuer's spread per basis point."""
 
     value: float
     se: float | None = None
     delta: float
+    vega: float
+    rho: float
+    spread: float
+    deltas: dict[str, float]
+
+
+class UnwindLine(Doc):
+    """One risk the call frees and the cost of closing it, at the cost table's half-spread."""
+
+    risk: str
+    amount: float
+    instrument: str
+    cost: float
+
+
+class CallUnwind(Doc):
+    """What leaving the hedges of a called note costs: in currency, in % of notional, risk by risk."""
+
+    cost: float
+    percent: float
+    lines: list[UnwindLine]
+
+
+class CallProbability(Doc):
+    call_date: str
+    pay_date: str
+    probability: float
+
+
+class CallSchedule(Doc):
+    """The probability of a call at each date to come, under the issuer's policy fitted today, and the dates expected."""
+
+    calls: list[CallProbability]
+    called: float
+    expected_call: str | None = None
+    expected_end: str
+
+
+class CallCell(Doc):
+    """The note at the revaluation's date on one market: the moves, both branches in % of notional, the decision there."""
+
+    spot: float
+    vol: float
+    rates: float
+    spread: float
+    going_on: float
+    called: float
+    gap: Estimate
+    decision: str
+
+
+class CallRevaluation(Doc):
+    date: str
+    cells: list[CallCell]
 
 
 class CallReviewRow(Doc):
     trade_id: str
     call_date: str | None = None
     pay_date: str | None = None
+    notice_date: str | None = None
     going_on: CallBranch | None = None
     called: CallBranch | None = None
     gap: Estimate | None = None
-    decision: str | None = None  # call, keep or close
+    unwind: CallUnwind | None = None
+    schedule: CallSchedule | None = None
+    revaluation: CallRevaluation | None = None
+    decision: str | None = None  # call, keep or close, the unwinding counted
     note: str
+    warnings: list[str] = Field(default_factory=list)
 
 
 class CallReview(Doc):

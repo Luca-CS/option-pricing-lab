@@ -39,21 +39,60 @@ def test_the_calls_to_come_the_review_and_the_call(a, trader):
     assert set(rows) >= {high, low} and other not in rows
     assert rows[high]["notice_date"] < rows[high]["call_date"] and rows[high]["call_price"] == 1.0
 
-    r = trader.post("/api/v1/trading/calls/reviews", json={"trade_ids": [high, low], "options": {"n_paths": 4000}})
+    notice = rows[high]["notice_date"]
+    at = {"date": notice, "spots": [-0.3, 0.0, 0.1], "vols": [0.0, 0.05], "spreads": [0.0, 100.0]}
+    r = trader.post(
+        "/api/v1/trading/calls/reviews", json={"trade_ids": [high, low], "options": {"n_paths": 4000}, "at": at}
+    )
     assert r.status_code == 202, r.text
-    got = {x["trade_id"]: x for x in a.wait(trader, r.json()["job_id"])["result"]["reviews"]}
+    job = r.json()["job_id"]
+    got = {x["trade_id"]: x for x in a.wait(trader, job)["result"]["reviews"]}
     assert got[high]["decision"] == "call" and got[high]["gap"]["value"] > 0
     assert got[low]["decision"] == "keep"
     for x in got.values():
         assert x["going_on"]["value"] > 0 and x["called"]["value"] > 0
+        unwound = {u["risk"]: u for u in x["unwind"]["lines"]}
+        assert set(unwound) == {"delta|SPX", "vega", "rho", "spread"}
+        assert 0 < x["unwind"]["cost"] == pytest.approx(sum(u["cost"] for u in unwound.values()))
+        assert unwound["delta|SPX"]["amount"] == pytest.approx(x["going_on"]["delta"] - x["called"]["delta"])
+        plan = x["schedule"]
+        assert plan["calls"][0]["call_date"] == x["call_date"] and 0 <= plan["called"] <= 1 + 1e-9
+        cells = x["revaluation"]["cells"]
+        assert x["revaluation"]["date"] == notice and len(cells) == 12
+        assert {c["decision"] for c in cells} <= {"call", "keep", "close"}
+        gaps = {(c["vol"], c["spread"], c["spot"]): c["gap"]["value"] for c in cells}
+        assert all(gaps[v, f, -0.3] < gaps[v, f, 0.0] < gaps[v, f, 0.1] for v in (0.0, 0.05) for f in (0.0, 100.0))
+    assert got[high]["schedule"]["calls"][0]["probability"] > 0.9  # far above the fair coupon: called at once
+    assert got[low]["schedule"]["called"] < 0.05
+    for wrong in (
+        {"date": "2027-01-31"},  # a Sunday
+        {
+            "spots": [0.01 * i for i in range(11)],
+            "vols": [0.0, 0.1],
+            "rates": [0, 1, 2],
+            "spreads": [0, 1],
+        },  # 132 cells
+        {"spots": [-1.5]},
+        {"spots": []},
+    ):
+        assert trader.post("/api/v1/trading/calls/reviews", json={"trade_ids": [low], "at": wrong}).status_code == 422
 
     viewer = a.client("viewer")
     assert viewer.post(f"/api/v1/trading/trades/{high}/call", json={}).status_code == 403
     wrong = trader.post(f"/api/v1/trading/trades/{high}/call", json={"call_date": "2099-01-01"})
     assert wrong.status_code == 422
-    called = trader.post(f"/api/v1/trading/trades/{high}/call", json={"call_date": rows[high]["call_date"]})
+    other_note = trader.post(
+        f"/api/v1/trading/trades/{high}/call", json={"call_date": rows[high]["call_date"], "job_id": "no-such-job"}
+    )
+    assert other_note.status_code == 404
+    called = trader.post(
+        f"/api/v1/trading/trades/{high}/call", json={"call_date": rows[high]["call_date"], "job_id": job}
+    )
     assert called.status_code == 200, called.text
     t = called.json()
+    kept = t["product"]["issuer_call"]["review"]  # the numbers the decision was taken on
+    assert kept["job_id"] == job and kept["decision"] == "call" and kept["gap"] == got[high]["gap"]
+    assert kept["unwind"] == got[high]["unwind"] and kept["going_on"]["value"] == got[high]["going_on"]["value"]
     assert t["status"] == "live"  # in the book until its redemption is paid
     given = t["product"]["term_sheet"]["issuer_call"]["notice_given"]
     assert given == t["product"]["issuer_call"]["notice"] <= rows[high]["notice_date"]
@@ -85,3 +124,10 @@ def test_a_note_on_the_rates_alone_is_a_group_of_its_own(a, trader, monkeypatch)
     r = trader.post("/api/v1/trading/calls/reviews", json={"trade_ids": [note], "options": {"n_paths": 2000}})
     (row,) = a.wait(trader, r.json()["job_id"])["result"]["reviews"]
     assert abs(row["going_on"]["delta"]) < 0.02 and row["decision"] in ("call", "keep", "close")
+    assert row["going_on"]["vega"] == 0.0 and row["revaluation"] is None
+    r = trader.post(
+        "/api/v1/trading/calls/reviews",
+        json={"trade_ids": [note], "options": {"n_paths": 2000}, "at": {"date": "2029-01-02"}},
+    )
+    (row,) = a.wait(trader, r.json()["job_id"])["result"]["reviews"]
+    assert row["revaluation"] is None and "before it" in row["warnings"][0]  # past the notice: the review, and why not

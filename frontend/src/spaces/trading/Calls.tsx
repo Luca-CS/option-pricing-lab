@@ -1,12 +1,13 @@
 // Trading › Calls: the issuer's calls on the desk's notes (ADR-0026). The next call date of each live issuer callable,
 // the review job that prices each note going on and called on the same random numbers, and the call itself (the
-// trader's, audited). The decision is the server's: the issuer calls when the note is worth more going on.
+// trader's, audited, the review kept with it). The decision is the server's: the issuer calls when the note is worth more
+// going on than called, by more than its hedges' unwinding.
 import { Badge, Button, Group, SegmentedControl, Stack, Text } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, ok, type Schemas } from "../../api/client";
+import { api, ok } from "../../api/client";
 import { SpacePage } from "../../app/Shell";
 import { can, useMe } from "../../auth/session";
 import { useScreenJob } from "../../jobs/useScreenJob";
@@ -16,8 +17,7 @@ import { Panel } from "../../ui/Panel";
 import { Empty, Failure, Loading } from "../../ui/States";
 import { Est, Num } from "../../ui/Value";
 import { DataTable, TradeLink } from "../common";
-
-type Review = Schemas["CallReviewRow"];
+import { type Review, ReviewDetail } from "./CallReview";
 
 const PRECISION = [
   { value: "quick", label: "Quick" },
@@ -33,14 +33,14 @@ function useCalls() {
   return useQuery({ queryKey: ["calls"], queryFn: () => ok(api.GET("/api/v1/trading/calls")) });
 }
 
-function CallButton({ review }: { review: Review }) {
+function CallButton({ review, jobId }: { review: Review; jobId: string | null }) {
   const queries = useQueryClient();
   const call = useMutation({
     mutationFn: () =>
       ok(
         api.POST("/api/v1/trading/trades/{trade_id}/call", {
           params: { path: { trade_id: review.trade_id } },
-          body: { call_date: review.call_date ?? null },
+          body: { call_date: review.call_date ?? null, job_id: jobId },
         }),
       ),
     onSuccess: () => {
@@ -70,11 +70,23 @@ function CallButton({ review }: { review: Review }) {
   );
 }
 
-function Reviews({ reviews, canCall }: { reviews: Review[]; canCall: boolean }) {
+function Reviews({
+  reviews,
+  canCall,
+  jobId,
+  opened,
+  onOpen,
+}: {
+  reviews: Review[];
+  canCall: boolean;
+  jobId: string | null;
+  opened: string | null;
+  onOpen: (id: string | null) => void;
+}) {
   return (
     <DataTable
-      head={["Trade", "Call date", "Going on", "Called", "Difference", "Delta going on", "Decision", ""]}
-      num={[2, 3, 4, 5]}
+      head={["Trade", "Call date", "Going on", "Called", "Difference", "Unwinding", "Called then", "Decision", ""]}
+      num={[2, 3, 4, 5, 6]}
       rows={reviews.map((r) => ({
         key: r.trade_id,
         cells: [
@@ -87,7 +99,8 @@ function Reviews({ reviews, canCall }: { reviews: Review[]; canCall: boolean }) 
           ),
           r.called ? <Est key="c" value={{ value: r.called.value, se: r.called.se }} digits={2} unit=" %" /> : "—",
           r.gap ? <Est key="g" value={r.gap} digits={2} unit=" %" signed /> : "—",
-          r.going_on ? <Num key="d" value={r.going_on.delta} /> : "—",
+          r.unwind ? <Num key="u" value={r.unwind.percent} digits={3} unit=" %" /> : "—",
+          r.schedule?.calls[0] ? `${formatNumber(100 * r.schedule.calls[0].probability, { digits: 0 })} %` : "—",
           r.decision ? (
             <Badge key="b" color={DECISION[r.decision]?.color} variant="light" title={r.note}>
               {DECISION[r.decision]?.label ?? r.decision}
@@ -97,7 +110,19 @@ function Reviews({ reviews, canCall }: { reviews: Review[]; canCall: boolean }) 
               {r.note}
             </Text>
           ),
-          canCall && r.decision ? <CallButton key="a" review={r} /> : null,
+          r.decision ? (
+            <Group key="a" gap="xs" wrap="nowrap" justify="flex-end">
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                aria-expanded={opened === r.trade_id}
+                onClick={() => onOpen(opened === r.trade_id ? null : r.trade_id)}
+              >
+                In full
+              </Button>
+              {canCall ? <CallButton review={r} jobId={jobId} /> : null}
+            </Group>
+          ) : null,
         ],
       }))}
     />
@@ -109,8 +134,10 @@ export default function Calls() {
   const calls = useCalls();
   const job = useScreenJob("call_review", "Call review", "callJob");
   const [precision, setPrecision] = useState("quick");
+  const [opened, setOpened] = useState<string | null>(null);
   const result = job.envelope?.result;
   const rows = calls.data?.calls ?? [];
+  const detail = result?.reviews.find((r) => r.trade_id === opened && r.going_on);
   return (
     <SpacePage title="Calls">
       <Stack gap="md">
@@ -141,7 +168,7 @@ export default function Calls() {
         </Panel>
         <Panel
           title="Review"
-          hint="each note going on and called at its next date, seen from today on the same random numbers: the issuer calls when it pays less"
+          hint="each note going on and called at its next date, seen from today on the same random numbers: the issuer calls when it pays less, its hedges' unwinding counted"
         >
           <Stack gap="sm">
             <Group justify="flex-end">
@@ -178,7 +205,13 @@ export default function Calls() {
             </Group>
             {job.failed ? <Failure error={job.failed} /> : null}
             {result ? (
-              <Reviews reviews={result.reviews} canCall={can(me, "call_trade")} />
+              <Reviews
+                reviews={result.reviews}
+                canCall={can(me, "call_trade")}
+                jobId={job.jobId}
+                opened={opened}
+                onOpen={setOpened}
+              />
             ) : (
               <Text size="sm" c="dimmed">
                 A review prices every note on the market in use, at the precision chosen.
@@ -186,6 +219,9 @@ export default function Calls() {
             )}
           </Stack>
         </Panel>
+        {detail ? (
+          <ReviewDetail key={detail.trade_id} review={detail} precision={precision} canRun={can(me, "review_calls")} />
+        ) : null}
       </Stack>
     </SpacePage>
   );
