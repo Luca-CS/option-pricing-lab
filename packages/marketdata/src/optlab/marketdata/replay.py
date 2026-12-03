@@ -6,6 +6,10 @@ With a `HedgeConfig` the same life is replayed with the desk's hedges (`hedged.p
 Each valuation date prices on `market_at` that date, so only what was known then enters the value. The lifecycle
 events come from the product's own script on the real closes. P&L over a step is split between delta, gamma, vega and
 time, computed the step before; the residual is published, not hidden. Amounts are in currency for the trade's notional.
+
+An issuer callable is called by the replay itself (`issuer_decisions`): on each notice date, on that date's market, the note
+going on (its later calls on the policy fitted that day) against the note called, on the same random numbers; the issuer calls
+when the first is worth more. A trade whose sheet already records the issuer's notice keeps it.
 """
 
 from __future__ import annotations
@@ -26,16 +30,19 @@ from optlab.marketdata.hedges import funding_curve
 from optlab.marketdata.lake import Lake, sql_str
 from optlab.marketdata.pit import basket_at, context_at, real_fixings
 from optlab.structured.calendars import CALENDARS
+from optlab.structured.compiler import compile_sheet
+from optlab.structured.exercise import next_calls
 from optlab.structured.fastmodels import TabulatedLocalVol
 from optlab.structured.greeks import ShiftedSurface
 from optlab.structured.hedges import LinearEnv, SpreadCurve
 from optlab.structured.hedges.instruments import BANK
 from optlab.structured.lifecycle import events as lifecycle_events
 from optlab.structured.multiasset import BasketContext
-from optlab.structured.portfolio import Book
+from optlab.structured.portfolio import Book, Position
 from optlab.structured.quote import on_bank_curve, quote
 from optlab.structured.reserves import frozen, remaining
 from optlab.structured.schema import TermSheet
+from optlab.structured.script.timeline import Clock, build_timeline
 from optlab.structured.trade import Trade
 
 LOG = get_logger(__name__)
@@ -90,7 +97,7 @@ def market_for(
     T_max: float = 2.0,
     recalibrate: bool = True,
     payment: str | None = None,
-):
+) -> tuple[Any, dict[str, Any], dict[str, Any]]:
     """(context, {name: spot scale}, provenance by name). Under SLV the leverage comes from the last recalibration."""
     if len(names) > 1:
         ctx, snaps, _ = basket_at(lake, list(names), day, cfg.as_of, layer=cfg.surface_layer, payment=payment)
@@ -280,6 +287,74 @@ def _time_value(trade, ctx, cfg, scales, fixings, names, new_day, funding=None):
 
 
 @dataclass
+class IssuerDecision:
+    """What the issuer does on a notice date: the note going on minus the note called, in % of notional, seen that day."""
+
+    notice: dt.date
+    call_date: str
+    gap: float
+    gap_se: float
+    called: bool
+
+    def to_dict(self) -> dict:
+        return {**dataclasses.asdict(self), "notice": self.notice.isoformat()}
+
+
+def issuer_decisions(lake: Lake, trade: Trade, end: dt.date, cfg: ReplayConfig, known: dict) -> list[IssuerDecision]:
+    """The issuer's decision on each notice date of an issuer callable until `end`, the last one its call if it calls; each
+    one on that date's market and the closes known then, under the replay's own model."""
+    sheet = _sheet(trade)
+    if sheet.mask.name != "callable" or sheet.get("issuer_call.notice_given") is not None:
+        return []
+    product = compile_sheet(sheet, trade.strike_date)
+    calendar: Any = product.calendar
+    out: list[IssuerDecision] = []
+    for k in next_calls(product.program, build_timeline(product.program, Clock(product.valuation, calendar))):
+        call_date = str(product.program.events[k].when.value)
+        notice = calendar.add_business_days(
+            dt.date.fromisoformat(call_date), -int(sheet.get("issuer_call.notice_days"))
+        )
+        if notice > end:
+            break
+        ctx, scales, _ = market_for(
+            lake,
+            sheet.underlyings,
+            notice,
+            cfg,
+            T_max=max((sheet_maturity(sheet) - notice).days / 365, 0.5),
+            payment=sheet.payment_currency,
+        )
+        seen = {n: {d: v for d, v in known[n].items() if d <= notice.isoformat()} for n in sheet.underlyings}
+        fixings = {n: to_model_scale({n: f}, scales[n])[n] for n, f in seen.items()}
+        funding = note_funding(lake, sheet, notice)
+        book = Book(
+            [
+                Position("on", sheet, 1.0, fixings=fixings, decided=(call_date, False)),
+                Position("called", sheet, -1.0, fixings=fixings, decided=(call_date, True)),
+            ],
+            LinearEnv(funding={BANK: funding}) if funding is not None else None,
+        )
+        kw: dict[str, Any] = {}
+        if cfg.model == "lv" and cfg.fast and not isinstance(ctx, BasketContext):
+            kw["sim_model"] = TabulatedLocalVol(ctx.surface)
+        r = book.price(ctx, model=cfg.model, n_paths=cfg.n_paths, seed=cfg.seed, batch=cfg.batch, **kw)
+        pct = 100 / float(sheet.get("general.notional"))
+        out.append(IssuerDecision(notice, call_date, pct * r.value, pct * r.stderr, r.value > 0))
+        if out[-1].called:
+            break
+    return out
+
+
+def with_notice(trade: Trade, decisions: list[IssuerDecision]) -> Trade:
+    """The trade with the issuer's notice recorded in its sheet, when one of its decisions is a call."""
+    given = next((x for x in decisions if x.called), None)
+    if given is None:
+        return trade
+    sheet = _sheet(trade).replace(**{"issuer_call.notice_given": given.notice})
+    return dataclasses.replace(trade, product={**trade.product, "term_sheet": sheet.to_dict(json_safe=True)})
+
+
+@dataclass
 class ReplayResult:
     trade: Trade
     daily: pd.DataFrame
@@ -292,6 +367,7 @@ class ReplayResult:
     provenance: dict = field(default_factory=dict)
     inception: dict = field(default_factory=dict)
     hedged: dict = field(default_factory=dict)  # with a HedgeConfig: naked against hedged (hedged.summary)
+    decisions: list = field(default_factory=list)  # an issuer callable's, on each notice date (IssuerDecision)
 
     def summary(self) -> dict:
         return {
@@ -313,6 +389,7 @@ class ReplayResult:
             "inception": self.inception,
             "provenance": self.provenance,
             "hedged": self.hedged or None,
+            **({"issuer_decisions": [x.to_dict() for x in self.decisions]} if self.decisions else {}),
         }
 
 
@@ -383,6 +460,9 @@ def replay(
     end = min(pd.Timestamp(end).date() if end is not None else last_data, last_data)
     fixings_all, filled = filled_fixings(lake, names, strike, end, calendar, cfg.as_of)
     known = {n: {d: v for d, v in fixings_all[n].items() if d <= end.isoformat()} for n in names}
+    decisions = issuer_decisions(lake, trade, end, cfg, known)
+    trade = with_notice(trade, decisions)
+    sheet = _sheet(trade)
     events = lifecycle_events(trade, known, end)
     paid_by_date: dict = {}
     for e in events:
@@ -501,6 +581,7 @@ def replay(
         provenance,
         inception or {},
         summary(rows) if hedger is not None else {},
+        decisions,
     )
 
 
@@ -509,8 +590,6 @@ def surface_of(ctx, name):
 
 
 def sheet_maturity(sheet: TermSheet) -> dt.date:
-    from optlab.structured.compiler import compile_sheet
-
     return compile_sheet(sheet, sheet.get("general.strike_date")).maturity
 
 

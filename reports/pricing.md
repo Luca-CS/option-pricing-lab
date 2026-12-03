@@ -193,4 +193,5 @@ The phoenix of `reports/replay.md`, sold on 14/01/2022 at 3.24 % ± 0.18 p.a. in
   in 2015-19, -0.13 in 2022-23), so the provision moves with the window.
 - **A cross-zone basket gets no downside skew** from its own trailing return. The members' implied skew, which would
   floor it, is not read yet.
-- **A replayed issuer callable is never called** unless its trade records the call (Trading › Calls).
+- **A replay calls on the issuer's own policy**, fitted on each notice date's market under the replay's model: a note on the
+  rates alone is decided under deterministic curves there.

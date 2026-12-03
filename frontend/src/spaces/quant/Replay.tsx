@@ -19,7 +19,7 @@ import { JobProgress } from "../../ui/Flow";
 import { Kpi, KpiRow } from "../../ui/Kpi";
 import { Panel } from "../../ui/Panel";
 import { Empty, Failure, Loading } from "../../ui/States";
-import { Num } from "../../ui/Value";
+import { Est, Num } from "../../ui/Value";
 import { commonClasses as c, DataTable } from "../common";
 
 type Run = Schemas["Replay"];
@@ -142,6 +142,22 @@ function ReplayView({ run }: { run: Run }) {
               ],
             }))}
           />
+          {run.issuer_decisions?.length ? (
+            <DataTable
+              caption="The issuer's decision on each notice date"
+              head={["Notice", "Call date", "Going on less called", "The issuer"]}
+              num={[2]}
+              rows={run.issuer_decisions.map((x) => ({
+                key: x.notice,
+                cells: [
+                  formatDate(x.notice),
+                  formatDate(x.call_date),
+                  <Est key="g" value={x.gap} digits={2} unit=" %" signed />,
+                  x.called ? "calls" : "keeps",
+                ],
+              }))}
+            />
+          ) : null}
         </Panel>
       </div>
       <Panel title="Day by day" hint="value ± SE, the day's P&L and its explanation" flush>

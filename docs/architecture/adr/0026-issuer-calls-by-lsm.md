@@ -67,7 +67,8 @@ random numbers had to stay as they are, and a script without a call had to keep 
 - One regression per call date: no separate fit by knock-in state (the state holds the flag, and the hinges follow the barrier).
 - The VaR keeps the base's policy under every historical shock: a day's or ten days' move, where it is right to first order.
 - The unwinding is an estimate from the Greeks (futures or cash, OTC vanillas, swaps, deposits), not the closing of the book's own hedges.
-- A replay does not call by itself: a replayed note is called where its sheet says so.
+- A replay takes the issuer's decision on each notice date, on that date's market and under its own model; a note on the rates alone is then decided under
+  deterministic curves, where its option is the immediate call or nothing.
 
 ## Alternatives considered
 
