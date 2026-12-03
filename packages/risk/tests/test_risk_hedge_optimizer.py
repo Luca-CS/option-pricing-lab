@@ -2,6 +2,7 @@
 cost), a delta-only target hedged by futures leaves about no delta, integer lots stay integers, the solve reaches what the
 tolerances allow and says what it misses, and the control grid moves by the proposal's own P&L."""
 
+import dataclasses
 import datetime as dt
 
 import numpy as np
@@ -10,6 +11,7 @@ from _risk_refs import VALUATION, flat_ctx
 
 from optlab.risk import RiskGroup, RiskSettings
 from optlab.risk.hedge import Candidate, Target, optimise, solve
+from optlab.risk.shocks import Shock, VolMove
 from optlab.structured.hedges import LinearEnv, parse
 from optlab.structured.hedges.contracts import third_friday
 from optlab.structured.portfolio import Book, Position
@@ -57,6 +59,29 @@ def test_a_delta_target_is_met_by_futures_in_integer_lots_and_the_grid_moves_by_
     i, j = run.grid["spots"].index(-0.2), run.grid["vols"].index(0.0)
     future_pnl = p["quantity"] * 50.0 * 60.0 * F * -0.2
     assert run.grid["after"][i][j] == pytest.approx(run.grid["before"][i][j] + future_pnl, rel=1e-9)
+
+
+def test_the_var_control_gives_the_same_numbers_over_processes():
+    """The 1-day moves are revalued on the book and the proposal, over processes as the VaR's own run: bit for bit."""
+    note = preset("phoenix", **{"general.strike_date": VALUATION, "coupon.rate": 0.04, "general.notional": 1e7})
+    moves = {
+        f"1d:{i}": Shock(spot={"SPX": x}, vol={"SPX": VolMove(-x / 2)})
+        for i, x in enumerate(np.linspace(-0.04, 0.03, 30))
+    }
+    runs = [
+        optimise(
+            [RiskGroup("SPX", Book([Position("phx", note, -1.0)], ENV), flat_ctx(), 5)],
+            [Candidate("ES", FUT, 12.5, 50.0, True, "SPX")],
+            targets=[Target("delta|SPX|", 0.0, 1000.0)],
+            settings=dataclasses.replace(SETTINGS, n_paths=2_000),
+            grid=False,
+            var_shocks=moves,
+            var_workers=workers,
+        )
+        for workers in (1, 2)
+    ]
+    assert runs[0].var is not None and runs[0].var == runs[1].var
+    assert runs[0].var["days"] == 30 and runs[0].var["after"]["var"] != runs[0].var["before"]["var"]
 
 
 def test_the_solve_says_what_the_limits_cannot_reach():

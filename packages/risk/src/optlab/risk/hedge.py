@@ -198,9 +198,11 @@ def optimise(
     var_shocks: dict | None = None,
     relative: float = 0.1,
     floor: float = 1.0,
+    var_workers: int = 1,
 ) -> HedgeRun:
     """Sensitivities of the book and the candidates in one risk run, the solve, and the control on the same simulations
-    (`var_shocks`: the history's 1-day moves, {key: Shock}, for the VaR before and after). Without `targets`, every
+    (`var_shocks`: the history's 1-day moves, {key: Shock}, for the VaR before and after, over `var_workers` processes as the
+    VaR's own run, same numbers). Without `targets`, every
     key of `families` goes to zero within `relative` of its size, at least `floor`."""
     from optlab.risk import scenarios as sc
     from optlab.risk.var import revalue_many, var_es
@@ -251,7 +253,8 @@ def optimise(
             if rep.grid is not None:
                 out.grid = _grid_before_after(rep, names)
         if var_shocks:
-            reval = revalue_many(sized, var_shocks, dataclasses.replace(settings, smoothing=0.0), env)
+            exact = dataclasses.replace(settings, smoothing=0.0)
+            reval = revalue_many(sized, var_shocks, exact, env, var_workers)
             after_pnl = np.array([reval["pnl"][k][0] for k in var_shocks])
             before_pnl = np.array(
                 [sum(v for p, (v, _) in reval["positions"][k].items() if p not in names) for k in var_shocks]
