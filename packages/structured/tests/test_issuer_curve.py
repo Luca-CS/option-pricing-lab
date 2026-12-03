@@ -2,6 +2,7 @@
 by hand, and the flat spread when the curve is flat."""
 
 import datetime as dt
+from typing import Any
 
 import numpy as np
 import pytest
@@ -22,13 +23,13 @@ from optlab.structured.presets import preset
 CTX = flat_ctx()
 FLAT = SpreadCurve.flat(0.008)
 SLOPED = SpreadCurve(BANK, (0.5, 1.0, 2.0, 5.0), (0.004, 0.006, 0.009, 0.013))
-BANK_RC = {"wrapper.issuer_curve": "bank"}
+BANK_RC: dict[str, Any] = {"wrapper.issuer_curve": "bank"}
 SETTINGS = RiskSettings(model="lv", n_paths=4_000, engine="numpy")
 
 
 def by_hand(flows: dict, spread: float, curve: SpreadCurve) -> float:
     """100 x the expected flows discounted on D(t) exp(-spread t) times the curve's survival, read between the pillars."""
-    t_, s_ = np.asarray(curve.tenors), np.asarray(curve.spreads)
+    t_, s_ = np.array(curve.tenors, dtype=float), np.array(curve.spreads, dtype=float)
     total = 0.0
     for (t, _), f in flows.items():
         log_p = -s_[0] * t if t < t_[0] else np.interp(t, t_, -s_ * t_)
@@ -39,7 +40,9 @@ def by_hand(flows: dict, spread: float, curve: SpreadCurve) -> float:
 def test_a_note_on_the_curve_is_its_flows_discounted_by_hand():
     sheet = preset("phoenix", **{"wrapper.solve": "upfront", "coupon.rate": 0.08})
     q = quote(sheet, CTX, control=None, n_paths=10_000, batch=5_000)
-    kw = dict(n_paths=10_000, seed=q.decision.seed, batch=5_000, valuation=CTX.valuation, calendar=q.product.calendar)
+    kw: dict[str, Any] = dict(
+        n_paths=10_000, seed=q.decision.seed, batch=5_000, valuation=CTX.valuation, calendar=q.product.calendar
+    )
     for spread in (0.0, 0.002):
         r = price(q.product.program, CTX.model("lv"), CTX.market, fmt=Note(spread, SLOPED), **kw)
         assert len(r.expected_flows) > 4  # coupons, calls and the maturity, on several tenors of the curve
@@ -72,8 +75,8 @@ def test_the_curve_is_opt_in_named_in_the_quote_and_required_when_asked():
 def test_an_issuer_callable_on_the_curve_calls_against_its_own_funding():
     """The call compares the continuation and the redemption on the issuer's curve: a flat curve gives the flat spread's
     value, its policy included."""
-    terms = {"wrapper.solve": "upfront", "coupon.rate": 0.07, "general.strike_date": CTX.valuation}
-    kw = dict(control=None, n_paths=10_000, batch=5_000)
+    terms: dict[str, Any] = {"wrapper.solve": "upfront", "coupon.rate": 0.07, "general.strike_date": CTX.valuation}
+    kw: dict[str, Any] = dict(control=None, n_paths=10_000, batch=5_000)
     flat = quote(preset("callable_reverse_convertible", **terms, **{"wrapper.issuer_spread": 0.008}), CTX, **kw)
     bank = quote(preset("callable_reverse_convertible", **terms, **BANK_RC), CTX, funding=FLAT, **kw)
     assert bank.result.price == pytest.approx(flat.result.price, rel=1e-10)
@@ -101,8 +104,8 @@ def test_the_curve_survives_a_running_note_and_its_greeks():
     """A running note's Greeks go through a one-position book: the curve follows it there."""
     strike = CTX.valuation - dt.timedelta(days=28)
     fixings = {"SPX": {d: 100.0 for d in business_days(strike, CTX.valuation)}}
-    terms = {"general.strike_date": strike, "wrapper.solve": "upfront", "coupon.rate": 0.06}
-    kw = dict(control=None, n_paths=5_000, batch=5_000, fixings=fixings, with_greeks=True)
+    terms: dict[str, Any] = {"general.strike_date": strike, "wrapper.solve": "upfront", "coupon.rate": 0.06}
+    kw: dict[str, Any] = dict(control=None, n_paths=5_000, batch=5_000, fixings=fixings, with_greeks=True)
     flat = quote(preset("phoenix", **terms, **{"wrapper.issuer_spread": 0.008}), CTX, **kw)
     bank = quote(preset("phoenix", **terms, **BANK_RC), CTX, funding=FLAT, **kw)
     assert some(bank.greeks).delta == pytest.approx(some(flat.greeks).delta, rel=1e-9)
