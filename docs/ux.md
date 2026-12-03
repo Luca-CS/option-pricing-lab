@@ -55,10 +55,17 @@ and books the proposal in one call. The Book, Book risk, Stress and VaR screens 
 
 **Trading › Calls.** The issuer's calls on the desk's notes (ADR-0026): the next call date of each live issuer callable,
 its notice date and call price, the soonest notice first. The review is a job: each note priced going on (its later calls
-on the policy) and called at its next date, on the same random numbers, with each branch's delta. The issuer calls when
-the note is worth more going on; inside two standard errors the screen says it is close. Both sides are seen from the
-valuation date: before the notice date, the decision may still change. The call itself is the trader's, confirmed and
-audited: the notice is recorded, and the note stays in the book, worth its redemption, until it is paid.
+on the policy) and called at its next date, on the same random numbers. The issuer calls when the note is worth more
+going on than called, by more than unwinding its hedges costs at the cost table's half-spreads; inside two standard errors
+the screen says it is close. Both sides are seen from the valuation date: before the notice date, the decision may still
+change. A note's review opens in full:
+- the probability of a call at each date to come, the call date and the end expected;
+- each branch's delta, vega, rates and spread, what the call frees, and what closing it costs;
+- the note on a date until the notice, on a grid of spots, volatilities, rates and issuer's spreads, with the issuer's
+  decision in each cell.
+
+The call itself is the trader's, confirmed and audited: the notice is recorded with the review it was decided on, and the
+note stays in the book, worth its redemption, until it is paid.
 
 ## 3. Bridges
 

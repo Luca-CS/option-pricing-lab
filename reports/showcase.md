@@ -130,7 +130,8 @@ a long index future (5 lots), a receiver swap of 2 m over 5 years at par, a divi
 ## 10. Calls: the issuer's calls
 
 Trading › Calls lists the next call date of each live issuer callable. The review prices each note going on and called at
-that date, on the same random numbers, and says what the issuer should do. The showcase has no issuer callable: quote one
+that date, on the same random numbers, and says what the issuer should do, the unwinding of its hedges counted. "In full" opens
+the call probabilities, what the call frees, and the note at a later date on moved markets. The showcase has no issuer callable: quote one
 in the Builder (Issuer callable, a preset) and book it to see it here.
 
 ## What this does not show

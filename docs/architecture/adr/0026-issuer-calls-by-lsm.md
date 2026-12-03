@@ -32,6 +32,13 @@ random numbers had to stay as they are, and a script without a call had to keep 
   note's value is an upper bound of its value under the optimal call. The pilot's own value, biased the other way, is kept beside it.
 - **Frozen for the risk.** A run's spot bumps keep the base's policy. A caller passes a result's policy to keep it for
   any other bump (the envelope theorem: the policy's first-order change is worth nothing, and common random numbers keep the Greeks smooth).
+- **Fitted again for a large move.** Under sticky moneyness a path moved 30 % down is not a path that fell there: its local volatility is the base's at the money.
+  The base's policy, fitted on the second, keeps a note worth calling on the first. On the SPX smile it overstates a callable paying 25 % a year by 2.6 % of notional at a spot 30 % lower.
+  A scenario, a point of a ladder away from the spot and a cell of the call review fit the policy where they land (`run_group(refit=)`), and match the local vol PDE within
+  10 bp. The shocks around one point of a ladder share that point's.
+- **The call review** (`optlab.risk.calls`). The note going on and called are two positions of one group, so every number of the risk engine is there for both, paired:
+  values, Greeks, a roll to a date and the moves there. The decision counts the unwinding of the hedges at the cost table's half-spreads. The probability
+  of each call comes from the policy on the uncut note. A call is recorded with the review it was decided on.
 - **A running product.** A call whose notice date is past was not given, the product being alive:
   - The compiler leaves the lapsed calls of a term sheet out, and a raw script's past call has no rule. The notice date itself is still open, until the close.
   - The call the issuer gave is a fact of the sheet (`issuer_call.notice_given`): from that day, the note is worth the redemption it is owed, until it is paid.
@@ -58,7 +65,8 @@ random numbers had to stay as they are, and a script without a call had to keep 
 - No reserve for the exercise bias: the dual bound measures it on request, single names only, and no line carries it. It is
   a library call (`dual=True`), not a job of the desk.
 - One regression per call date: no separate fit by knock-in state (the state holds the flag, and the hinges follow the barrier).
-- The policy is not fitted again for a large shock: a stress or a far ladder point keeps the base's rules.
+- The VaR keeps the base's policy under every historical shock: a day's or ten days' move, where it is right to first order.
+- The unwinding is an estimate from the Greeks (futures or cash, OTC vanillas, swaps, deposits), not the closing of the book's own hedges.
 - A replay does not call by itself: a replayed note is called where its sheet says so.
 
 ## Alternatives considered

@@ -73,7 +73,8 @@ Three layers.
     continuation of the note, discounted as the note discounts it, is regressed on polynomials of the state and
     hinges at its deciles (which follow the kinks of a barrier). The issuer calls where it is above the call amount.
   - The policy is then applied out of sample to the pricing batches. It is one policy the issuer could follow, so the note's value is an upper bound.
-    Spot bumps in the same run keep the base's policy, so the Greeks are smooth.
+    Spot bumps in the same run keep the base's policy, so the Greeks are smooth. A scenario, a far ladder point or a cell of the
+    call review fits its own (`Evaluation.policy_key`, `risk.engine.run_group(refit=)`).
   - `dual=True` adds the Andersen-Broadie lower bound on a single name under a model without a variance process. Its inputs are inner
     continuations branched at each call date from each outer path's history. The gap between the two bounds is what
     the policy may leave to the issuer.
@@ -192,6 +193,8 @@ One block, with JSON-ready dataclasses in and out, reading `structured` and `mar
 - **The vol move opened** (`explain.py`): a day's spot, vol and skew steps under each spot-vol rule (the same total, split
   differently), and under one rule the vol move node by node or tenor by tenor, each step a full revaluation, read by
   maturity (level and shape) and by delta bucket; the nodes and a residual add up to the vol and skew steps exactly.
+- **The call review** (`calls.py`): an issuer callable going on and called at its next date as two positions of one group, their Greeks, the
+  cost of closing what a call frees, both branches at a later date on moved markets, and the probability of each call to come.
 - **The hedge optimizer** (`hedge.py`): candidates (futures, vanillas by expiry and delta bucket, swaps, dividend swaps,
   deposits, funding swaps) priced as positions of one unit in the same risk run as the book, so their hedge ratios are
   measured on the book's paths; then a mixed-integer linear program (HiGHS): the least half-spread cost such that each
