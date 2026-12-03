@@ -363,7 +363,8 @@ def _with_costs(sheet, product, ctx, fmt, decision, prof, costs, aim, fixings, w
     anchor = sheet.get("coupon.rate") * scale if issuer else None
     if dual_run is None or not issuer:
         return price(aim, anchor)
-    return with_exercise_bias(price, dual_run, aim, cpn, scale, anchor)
+    size = (500, 100) if decision.n_paths < 100_000 else (1_000, 200)  # outer paths, continuations at each call
+    return with_exercise_bias(price, dual_run, aim, cpn, scale, anchor, {"n_outer": size[0], "n_inner": size[1]})
 
 
 def quote(

@@ -119,6 +119,17 @@ def test_a_variance_swap_is_quoted_on_its_strike_and_booked_with_it(a, structure
     assert bad.status_code == 422
 
 
+@pytest.mark.slow
+def test_a_callable_s_exercise_bias_is_a_line_on_request(a, structurer):
+    sheet = preset_sheet(structurer, "callable_reverse_convertible")
+    options = {"precision": "quick", "control": False, "exercise_bias": True}
+    r = structurer.post("/api/v1/structuring/quotes", json={"sheet": sheet, "options": options})
+    assert r.status_code == 202
+    q = a.wait(structurer, r.json()["job_id"])["result"]
+    (line,) = [x for x in q["desk"]["lines"] if x["key"] == "exercise_bias"]
+    assert line["cost"]["value"] == 0.0 and line["gap"] <= 0.0 and "dual bound" in line["note"]
+
+
 def test_the_sheet_types_the_api_takes_are_the_library_s_masks():
     from typing import get_args
 

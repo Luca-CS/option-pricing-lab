@@ -805,14 +805,14 @@ def _with_rates_band(got, product, ctx, fmt, decision, profile, inputs, _target,
     return desk, base, x, se
 
 
-def with_exercise_bias(price, run, target: float | None, coupon_param: str | None, coupon_scale: float, anchor=None):
+def with_exercise_bias(price, run, target: float | None, coupon_param: str | None, coupon_scale: float, anchor, dual):
     """`price(target, anchor)` (a desk price) with the exercise bias of an issuer callable: how far the dual bound is below
     the policy's value at the price's coupon, at most what the issuer could still save. The policy overstates the note,
     which is on the desk's side when it sells: the line is shown and costs nothing. When it buys, the gap is against it,
-    and the coupon is solved again with it in the price. `run` prices the base (quote._pricer's)."""
+    and the coupon is solved again with it in the price. `run` prices the base (quote._pricer's), `dual` is the size of the bound's nested simulation."""
     got = price(target, anchor)
     desk, _, x, _ = got
-    (res,) = run([{} if x is None else {coupon_param: x}], dual=True)
+    (res,) = run([{} if x is None else {coupon_param: x}], dual=dual)
     bound = res.timings.get("issuer_call", {}).get("dual")
     if bound is None:
         desk.warnings += [f"no exercise bias line: {w}" for w in res.warnings if w.startswith("no dual bound")]
