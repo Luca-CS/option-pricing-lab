@@ -8081,6 +8081,12 @@
             "title": "Mix Band",
             "default": false
           },
+          "exercise_bias": {
+            "type": "boolean",
+            "title": "Exercise Bias",
+            "description": "an issuer callable: the desk's line of the dual bound, a nested simulation (up to a minute)",
+            "default": false
+          },
           "include_simulated": {
             "type": "boolean",
             "title": "Include Simulated",
@@ -13206,6 +13212,12 @@
           "mix_band": {
             "type": "boolean",
             "title": "Mix Band",
+            "default": false
+          },
+          "exercise_bias": {
+            "type": "boolean",
+            "title": "Exercise Bias",
+            "description": "an issuer callable: the desk's line of the dual bound, a nested simulation (up to a minute)",
             "default": false
           }
         },

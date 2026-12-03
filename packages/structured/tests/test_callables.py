@@ -7,6 +7,7 @@ import datetime as dt
 import numpy as np
 import pytest
 from _callable_refs import callable_layers, callable_note
+from _quotes import desk_of, some
 from _structured_refs import FLAT, VOL, Q, R, flat_context
 
 from optlab.core import BlackScholesModel
@@ -171,6 +172,61 @@ def test_the_desk_price_of_a_callable_refits_each_line_at_the_solved_coupon():
     assert abs(desk.call_passes[-1] - desk.call_passes[-2]) < 1e-5 * 0.25
     assert abs(desk.final_price - 98.0) < 1e-6
     assert any(line.key == "vol" for line in desk.lines)
+
+
+def _with_bias(side, solve, **changes):
+    sheet = _flat_sheet("callable_reverse_convertible", **{"wrapper.solve": solve, **changes})
+    return quote(
+        sheet,
+        flat_context(),
+        model="lv",
+        control=None,
+        n_paths=20_000,
+        batch=10_000,
+        costs=CostInputs(side=side),
+        exercise_bias=True,
+    )
+
+
+def test_the_exercise_bias_is_shown_on_a_sale_and_kept_back_on_a_purchase():
+    """The gap of the dual bound: on the desk's side when it sells, so it costs nothing; against it when it buys, so the
+    price has it and the coupon asked is higher by what it is worth."""
+    sold, bought = _with_bias("sell", "coupon"), _with_bias("buy", "coupon")
+    target = 100 - 100 * sold.product.sheet.get("wrapper.margin")
+    for q in (sold, bought):
+        assert abs(desk_of(q).final_price - target) < 1e-6
+    shown, kept = desk_of(sold).line("exercise_bias"), desk_of(bought).line("exercise_bias")
+    assert shown.cost == 0.0 and shown.coupon_bp == 0.0 and -0.3 < some(shown.gap) <= 0.0
+    assert 0.0 < kept.cost == kept.gap < 0.3 and some(kept.coupon_bp) > 0.0
+    plain = quote(
+        _flat_sheet("callable_reverse_convertible", **{"wrapper.solve": "coupon"}),
+        flat_context(),
+        model="lv",
+        control=None,
+        n_paths=20_000,
+        batch=10_000,
+        costs=CostInputs(),
+    )
+    assert plain.coupon_rate == sold.coupon_rate and "exercise_bias" not in {x.key for x in desk_of(plain).lines}
+
+
+def test_the_exercise_bias_brackets_the_pde_on_a_purchase():
+    """At a given coupon, the price less the gap is under the note's value with the issuer's best calls, the price above."""
+    q = _with_bias("buy", "upfront", **{"coupon.rate": 0.08})
+    desk = desk_of(q)
+    line = desk.line("exercise_bias")
+    gap = some(line.gap)
+    ref = _pde(q.product, 0.08 / 4, 0.0, lambda p, k: np.minimum(p, 1.0))
+    assert desk.base_price > ref - 4 * desk.base_se
+    assert desk.base_price - gap < ref + 4 * np.hypot(desk.base_se, line.se)
+    provisions = sum(x.cost for x in desk.lines if x.in_price and x.key != "exercise_bias")
+    assert desk.final_price == pytest.approx(desk.base_price - provisions - gap)
+
+
+def test_the_exercise_bias_says_when_it_does_not_apply():
+    q = _with_bias("sell", "upfront", **{"wrapper.format": "swap", "coupon.rate": 0.08})
+    assert "exercise_bias" not in {x.key for x in desk_of(q).lines}
+    assert any("no exercise bias line: no dual bound for the swap format" in w for w in q.warnings)
 
 
 # --- a running note ---

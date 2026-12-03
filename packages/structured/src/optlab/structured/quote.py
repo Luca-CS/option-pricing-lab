@@ -13,7 +13,7 @@ from optlab.core.log import get_logger
 from optlab.structured.cashflows import FundedSwap, Note, Swap, funding_periods
 from optlab.structured.compiler import CompiledProduct, compile_sheet
 from optlab.structured.context import PricingContext
-from optlab.structured.costs import DeskPrice, desk_price
+from optlab.structured.costs import DeskPrice, desk_price, with_exercise_bias
 from optlab.structured.hedges.instruments import BANK, LinearEnv, SpreadCurve
 from optlab.structured.multiasset import BasketContext
 
@@ -351,6 +351,21 @@ def _quote_greeks(sheet, product, ctx, decision, fmt, params, fixings, basket, s
     )
 
 
+def _with_costs(sheet, product, ctx, fmt, decision, prof, costs, aim, fixings, workers, fast, dual_run):
+    """The desk price of a sheet, the coupon solved at `aim` when given; with a `dual_run` (the base's pricer), an issuer
+    callable's exercise bias among its lines."""
+    cpn, scale, issuer = product.coupon_param, product.coupon_scale, prof.product_class == "issuer_callable"
+
+    def price(target, start):
+        of = (product, ctx, fmt, decision, prof, costs, target, cpn, scale, fixings, workers, fast, start)
+        return desk_price(*of)
+
+    anchor = sheet.get("coupon.rate") * scale if issuer else None
+    if dual_run is None or not issuer:
+        return price(aim, anchor)
+    return with_exercise_bias(price, dual_run, aim, cpn, scale, anchor)
+
+
 def quote(
     sheet: TermSheet,
     ctx: PricingContext | BasketContext | None = None,
@@ -370,6 +385,7 @@ def quote(
     mix_band: tuple | None = None,
     costs=None,
     funding: SpreadCurve | None = None,
+    exercise_bias: bool = False,
 ) -> Quote:
     """Price a term sheet with the policy model. In 'coupon' mode the coupon is solved so that the note price is
     100 - margin, or the swap upfront is -margin (zero upfront paid, the margin kept by the bank); in 'upfront' mode
@@ -383,7 +399,9 @@ def quote(
     the product under SLV with the leverage recalibrated for each mixing fraction (same mode, seed and paths): the
     mix is not calibrated, and for autocalls it moves the coupon more than the SLV - LV gap. `costs` (costs.CostInputs) adds the desk's
     lines to the base price: the coupon is solved on the client price, or the upfront is that price, and `result` stays the base.
-    `funding`: the bank's funding curve at the valuation date, for a note on it (`wrapper.issuer_curve`)."""
+    `funding`: the bank's funding curve at the valuation date, for a note on it (`wrapper.issuer_curve`).
+    `exercise_bias` adds to the desk's lines of an issuer callable what the dual bound leaves to its best calls (a nested
+    simulation: up to a minute more)."""
     t0 = time.perf_counter()
     if ctx is None:
         raise TypeError("quote needs a market: a PricingContext (from_calibration(path), or the lake's context_at)")
@@ -427,9 +445,8 @@ def quote(
         )
     if costs is not None:
         aim = (100 - margin if fmt.name == "note" else -margin) if solves(sheet) else None
-        anchor = sheet.get("coupon.rate") * product.coupon_scale if prof.product_class == "issuer_callable" else None
-        desk, base, x, x_se = desk_price(
-            product, ctx, fmt, decision, prof, costs, aim, cpn, product.coupon_scale, fixings, workers, fast, anchor
+        desk, base, x, x_se = _with_costs(
+            sheet, product, ctx, fmt, decision, prof, costs, aim, fixings, workers, fast, run if exercise_bias else None
         )
         if aim is not None:
             target = aim
