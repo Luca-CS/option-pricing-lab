@@ -97,7 +97,7 @@ def market_for(
     T_max: float = 2.0,
     recalibrate: bool = True,
     payment: str | None = None,
-):
+) -> tuple[Any, dict[str, Any], dict[str, Any]]:
     """(context, {name: spot scale}, provenance by name). Under SLV the leverage comes from the last recalibration."""
     if len(names) > 1:
         ctx, snaps, _ = basket_at(lake, list(names), day, cfg.as_of, layer=cfg.surface_layer, payment=payment)

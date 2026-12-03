@@ -7,6 +7,7 @@ import datetime as dt
 import numpy as np
 import pandas as pd
 import pytest
+from _quotes import some
 
 from optlab.core.snapshot import to_model_scale
 from optlab.marketdata.lake import Lake
@@ -93,7 +94,7 @@ def test_the_issuer_calls_where_the_note_is_worth_more_going_on(lake):
     r = replay(lake, trade, cfg=CFG, inception=info)
     assert [d.called for d in r.decisions] == [False] * (len(r.decisions) - 1) + [True]
     assert r.decisions[0].gap < -10 < 0 < r.decisions[-1].gap
-    given = r.trade.term_sheet().get("issuer_call.notice_given")
+    given = some(r.trade.term_sheet()).get("issuer_call.notice_given")
     assert given == r.decisions[-1].notice and given.year == 2021
     called = next(e for e in r.events if e.kind == "called")
     assert called.date.isoformat() == r.decisions[-1].call_date and called.amount == pytest.approx(100.0)
@@ -117,7 +118,7 @@ def test_the_issuer_s_last_decision_against_replication(lake):
     (d,) = issuer_decisions(lake, trade, dt.date(2020, 12, 31), cfg, known)
     ctx, scales, _ = market_for(lake, ("SPX",), d.notice, cfg)
     seen = to_model_scale({"SPX": {k: v for k, v in known["SPX"].items() if k <= d.notice.isoformat()}}, scales["SPX"])
-    struck = trade.term_sheet()
+    struck = some(trade.term_sheet())
     plain = preset(
         "reverse_convertible",
         **{
