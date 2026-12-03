@@ -34,8 +34,9 @@ random numbers had to stay as they are, and a script without a call had to keep 
   any other bump (the envelope theorem: the policy's first-order change is worth nothing, and common random numbers keep the Greeks smooth).
 - **Fitted again for a large move.** Under sticky moneyness a path moved 30 % down is not a path that fell there: its local volatility is the base's at the money.
   The base's policy, fitted on the second, keeps a note worth calling on the first. On the SPX smile it overstates a callable paying 25 % a year by 2.6 % of notional at a spot 30 % lower.
-  A scenario, a point of a ladder away from the spot and a cell of the call review fit the policy where they land (`run_group(refit=)`), and match the local vol PDE within
-  10 bp. The shocks around one point of a ladder share that point's.
+  A scenario, the VaR's included, a point of a ladder away from the spot and a cell of the call review fit the policy where they land (`run_group(refit=)`), and match the
+  local vol PDE within 10 bp. The shocks around one point of a ladder share that point's. In the VaR it costs no time, a scenario that moves the vols being simulated
+  again anyway; on moves of up to 12 % it changes a callable's P&L by at most 0.03 % of notional, within its error.
 - **The call review** (`optlab.risk.calls`). The note going on and called are two positions of one group, so every number of the risk engine is there for both, paired:
   values, Greeks, a roll to a date and the moves there. The decision counts the unwinding of the hedges at the cost table's half-spreads. The probability
   of each call comes from the policy on the uncut note. A call is recorded with the review it was decided on.
@@ -65,7 +66,6 @@ random numbers had to stay as they are, and a script without a call had to keep 
 - No reserve for the exercise bias: the dual bound measures it on request, single names only, and no line carries it. It is
   a library call (`dual=True`), not a job of the desk.
 - One regression per call date: no separate fit by knock-in state (the state holds the flag, and the hinges follow the barrier).
-- The VaR keeps the base's policy under every historical shock: a day's or ten days' move, where it is right to first order.
 - The unwinding is an estimate from the Greeks (futures or cash, OTC vanillas, swaps, deposits), not the closing of the book's own hedges.
 - A replay takes the issuer's decision on each notice date, on that date's market and under its own model; a note on the rates alone is then decided under
   deterministic curves, where its option is the immediate call or nothing.

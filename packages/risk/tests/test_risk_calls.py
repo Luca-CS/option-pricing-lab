@@ -20,6 +20,7 @@ from optlab.risk.calls import Branch, Revaluation, decision, review, schedule, u
 from optlab.risk.ladder import LadderOptions, ladder
 from optlab.risk.scenarios import Scenario
 from optlab.risk.scenarios import run as run_scenarios
+from optlab.risk.var import revalue_many
 from optlab.structured.compiler import compile_sheet
 from optlab.structured.context import PricingContext
 from optlab.structured.exercise import next_calls
@@ -174,13 +175,15 @@ def test_a_large_move_fits_the_issuer_s_policy_where_it_lands():
         assert abs(c.going_on - want) <= 4 * c.gap_se + 0.10, (c, want)
 
 
-def test_the_scenarios_and_the_ladder_fit_it_too():
+def test_the_scenarios_the_var_and_the_ladder_fit_it_too():
     sheet = _running_callable()
     group = RiskGroup("SPX", Book([Position("note", sheet, 1.0)]), _smile_ctx(), 11)
     want = _pde(sheet, 0.7, 0) - _pde(sheet, 1.0, 0)
     sc = run_scenarios([group], [Scenario("crash", "", Shock(spot={"*": -0.3}))], SMILE, spot_vol_grid=False)
     got, se = sc.positions[0]["pnl"]["crash"]
     assert abs(got - want) <= 4 * se + 0.10, (got, want, se)
+    of_var = revalue_many([group], {"crash": Shock(spot={"*": -0.3})}, SMILE)["pnl"]["crash"]
+    assert of_var == pytest.approx((got, se))
     options = LadderOptions(points=(-0.3, 0.0), rules=("sticky_moneyness",), tenors=False)
     values = ladder([group], options, SMILE).positions[0]["values"]
     pnl, se = values["pnl@sticky_moneyness@-0.3000"]

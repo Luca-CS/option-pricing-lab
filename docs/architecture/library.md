@@ -73,7 +73,7 @@ Three layers.
     continuation of the note, discounted as the note discounts it, is regressed on polynomials of the state and
     hinges at its deciles (which follow the kinks of a barrier). The issuer calls where it is above the call amount.
   - The policy is then applied out of sample to the pricing batches. It is one policy the issuer could follow, so the note's value is an upper bound.
-    Spot bumps in the same run keep the base's policy, so the Greeks are smooth. A scenario, a far ladder point or a cell of the
+    Spot bumps in the same run keep the base's policy, so the Greeks are smooth. A scenario, the VaR's included, a far ladder point or a cell of the
     call review fits its own (`Evaluation.policy_key`, `risk.engine.run_group(refit=)`).
   - `dual=True` adds the Andersen-Broadie lower bound on a single name under a model without a variance process. Its inputs are inner
     continuations branched at each call date from each outer path's history. The gap between the two bounds is what

@@ -15,6 +15,7 @@ spot-vol relation of the day).
 - Outputs: VaR 99 % (a loss, positive), ES 97.5 %, the P&L distribution, contributions per trade (the trade's P&L on the VaR
   scenario, and its mean over the ES tail: Euler shares that add up to the book's ES) and per factor (the VaR scenario's day
   replayed one factor at a time; the rest is the interaction).
+- An issuer callable's exercise policy is fitted again in each scenario, where the day's move lands.
 - Every scenario runs on the base's seed; the standard error of the VaR scenario's P&L is reported against the VaR.
 - Check: the delta-gamma-vega approximation of every scenario, from the Greeks of the day, and its VaR.
 
@@ -152,7 +153,7 @@ def _chunk(job):
     gi, shocks, settings = job
     assert _GROUPS is not None  # noqa: S101 (narrows the type for pyright: set by the pool's initializer)
     groups, env = _GROUPS
-    r = run_group_safe(groups[gi], shocks, None, settings, env)
+    r = run_group_safe(groups[gi], shocks, None, settings, env, refit={k: k for k in shocks})
     return (
         gi,
         {k: (r.pnl[k][0], r.pnl[k][1], r.pnl[k][2], r.pnl[k][3]) for k in shocks},
