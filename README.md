@@ -100,7 +100,7 @@ The short version:
 
 ```bash
 uv sync --locked --all-extras                       # https://docs.astral.sh/uv/ ; builds the native engine (CUDA if found)
-uv run pytest -n 6 --dist loadfile                  # 1168 tests; without the lake, a GPU or node, those parts skip
+uv run pytest -n 6 --dist loadfile                  # 1184 tests; without the lake, a GPU or node, those parts skip
 uv run optlab --help                                # serve, worker, users, backup, calib, lake, risk, structured, bench
 ```
 
@@ -213,7 +213,7 @@ steps takes 91 ms on the card ([packages/native/cuda](packages/native/cuda/READM
 
 ## How it is checked
 
-- **1168 tests**, each stochastic pricer against an independent reference within 4 standard errors. The references
+- **1184 tests**, each stochastic pricer against an independent reference within 4 standard errors. The references
   include:
   - put-call parity and the closed forms;
   - a CRR tree for the American;
