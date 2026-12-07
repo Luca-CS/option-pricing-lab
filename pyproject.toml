@@ -25,12 +25,12 @@ dev = [
     "pytest>=9.2",
     "pytest-xdist>=3.8",
     "pytest-cov>=7.1",
-    "ruff==0.17.3",
+    "ruff==0.17.6",
     "pyright==1.1.414",
-    "import-linter==2.15",
+    "import-linter==2.17",
     "pre-commit>=4.7",
     "nanobind==3.1.0",  # stubgen: the versioned stub of optlab.native._ext (its test compares)
-    "httpx2>=2.16",  # the API tests' client (starlette TestClient; httpx is deprecated there)
+    "httpx2>=2.16.2",  # the API tests' client (starlette TestClient; httpx is deprecated there)
     "pandas-stubs==3.1.0.261029",  # pandas' types for pyright (its inline annotations type rows as tuples, logs as arrays)
 ]
 
