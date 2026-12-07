@@ -54,7 +54,7 @@ jobs:
           cmake -S packages/native/cuda -B build -DOPTLAB_WITH_CUDA=OFF -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
           OPTLAB_WITH_CUDA=OFF uv build --wheel packages/native --out-dir "$RUNNER_TEMP/dist"
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066  # v4.39.3
+      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
         with:
           category: /language:${{ matrix.language }}
 
