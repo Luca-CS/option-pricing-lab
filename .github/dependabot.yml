@@ -39,6 +39,10 @@ updates:
         dependency-type: development
       mantine:
         patterns: ["@mantine/*"]
+    ignore:
+      # TypeScript 7 waits for openapi-typescript, whose peer range stops at 5.x (npm refuses the install)
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "Deps"
   - package-ecosystem: docker
@@ -49,6 +53,13 @@ updates:
     cooldown:
       default-days: 14
     open-pull-requests-limit: 3
+    ignore:
+      # the images run the Python the lock and CI are tested on (3.14): a new minor moves with them, not alone
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # CUDA 13 drops the Pascal cards (sm_61) the portable build targets
+      - dependency-name: "nvidia/cuda"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "Images"
   - package-ecosystem: docker-compose
