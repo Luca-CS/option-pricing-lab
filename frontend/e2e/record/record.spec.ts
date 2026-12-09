@@ -1,7 +1,8 @@
 // The recorder of the demo's sessions (`npm run demo:record`, playwright.record.config.ts): on a desk serving a fresh
-// demo data folder (synthetic numbers only), it runs what the stories show (a quote, a booking, the book's Greeks, a
-// three-week backfill, a VaR, a fit, a replay), then signs in as each profile and walks its story and every other screen,
-// keeping each answer of the API as the front asked for it. demo/recorded/<profile>.json is what the demo replays.
+// demo data folder (synthetic numbers only), it runs what the stories show (quotes, a booking, the book's Greeks, its
+// ladder and scenarios, a backfill through the crisis of the demo's market, a stressed VaR, a fit, a replay, a script),
+// then signs in as each profile and walks its story and every other screen, keeping each answer of the API as the front
+// asked for it. demo/recorded/<profile>.json is what the demo replays.
 // Never on a real desk: the files are published. The login is never recorded, a session token is dropped, and a file
 // that would hold a local path is refused.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -13,6 +14,12 @@ import { password, user } from "../fixtures";
 const OUT = path.resolve(import.meta.dirname, "../../demo/recorded");
 const PROFILES = ["structurer", "trader", "quant"] as const;
 type Profile = (typeof PROFILES)[number];
+// the quant prices the payoffs it writes in the script lab, which takes the structurer's role too
+const ROLES: Record<Profile, string[]> = {
+  structurer: ["structurer"],
+  trader: ["trader"],
+  quant: ["quant", "structurer"],
+};
 const secretOf = (p: Profile) => `${password}-${p}-demo`; // derived from the demo folder's password, written nowhere
 
 // every screen but Admin's (no demo profile holds it), so the visitor may wander off the story
@@ -42,6 +49,13 @@ const SCREENS = [
   "/quant/script",
   "/quant/engine",
 ];
+
+// the end-of-day backfill: the crisis of the demo's market (optlab.marketdata.synthetic), from the last calm days to the
+// rebound, so the P&L explained and the VaR's backtest have days to show
+const PNL_FROM = "2020-02-18";
+const PNL_TO = "2020-04-09";
+// the presets the structurer quotes beside the story's Phoenix, so the quotes have something to compare
+const MORE_QUOTES = ["athena", "barrier_reverse_convertible"];
 
 const PRIVATE = /[A-Za-z]:[\\/]|\\\\|\/home\/|\/Users\/|AppData|\.sqlite\b|optlab-data/;
 
@@ -202,7 +216,7 @@ test("record the demo's three sessions", async ({ page, browser, baseURL }) => {
   const e = encodeURIComponent;
   for (const p of PROFILES) {
     const r = await admin.ctx.post("/api/v1/admin/users", {
-      data: { name: p, password: secretOf(p), roles: [p] },
+      data: { name: p, password: secretOf(p), roles: ROLES[p] },
       headers: { "X-CSRF-Token": admin.csrf },
     });
     expect([200, 201, 409]).toContain(r.status());
@@ -216,22 +230,29 @@ type Admin = { ctx: APIRequestContext; csrf: string };
 
 async function structurerAndTrader(page: Page, browser: Browser, admin: Admin, base: string): Promise<void> {
   const e = encodeURIComponent;
-  // what the trader's story reads, computed first (three weeks of EOD runs and a VaR, the book's Greeks)
+  // what the trader's story reads, computed first (the book's Greeks, its ladder and scenarios, the EOD runs through
+  // the crisis, a VaR with its stressed window)
   const greeksJob = await submit(admin, "/api/v1/risk/greeks", { options: { precision: "quick" } });
   const greeks = await done(admin.ctx, greeksJob);
+  await done(admin.ctx, await submit(admin, "/api/v1/risk/ladder", { options: { precision: "quick" } }));
+  await done(
+    admin.ctx,
+    await submit(admin, "/api/v1/risk/scenarios/runs", { options: { precision: "quick" }, grid: true }),
+    120,
+  );
   const eod = await submit(admin, "/api/v1/risk/eod-runs", {
-    from: "2020-03-02",
-    to: "2020-03-20",
+    from: PNL_FROM,
+    to: PNL_TO,
     options: { precision: "quick" },
   });
-  await done(admin.ctx, eod, 120);
+  await done(admin.ctx, eod, 240);
   const varJob = await submit(admin, "/api/v1/risk/var", {
     days: 250,
-    stressed: false,
+    stressed: true,
     ten_day: true,
     options: { precision: "quick" },
   });
-  const varRun = await done(admin.ctx, varJob);
+  const varRun = await done(admin.ctx, varJob, 120);
   // the optimizer on the book's delta and vega per tenor (OTC vanillas and futures), with its grid and VaR control,
   // run by the trader: a job is read by its owner only, and the trader's page follows it
   const traderApi = await api(base, "trader", secretOf("trader"));
@@ -256,7 +277,17 @@ async function structurerAndTrader(page: Page, browser: Browser, admin: Admin, b
   const quoted = await done(page.request, quoteJob);
   await settle(page, s);
   const quote = String(((quoted.result as Record<string, unknown>).result as { quote_id: string }).quote_id);
-  s.rec.refs = { preset: "phoenix", quote };
+  // two other presets quoted as they come, so the builder replays them too and the quotes can be compared
+  const others: string[] = [];
+  for (const name of MORE_QUOTES) {
+    await visit(page, s, `/structuring/builder?preset=${name}`);
+    await page.getByRole("button", { name: "Quote", exact: true }).click();
+    await expect(page).toHaveURL(/job=/);
+    const other = await done(page.request, new URL(page.url()).searchParams.get("job") ?? "");
+    await settle(page, s);
+    others.push(String(((other.result as Record<string, unknown>).result as { quote_id: string }).quote_id));
+  }
+  s.rec.refs = { preset: "phoenix", quote, quote2: others[0] ?? quote };
 
   // the trader books it from the quote (a context of its own: the structurer may not book)
   const traderContext = await browser.newContext();
@@ -272,7 +303,9 @@ async function structurerAndTrader(page: Page, browser: Browser, admin: Admin, b
     `/structuring/quotes/${encodeURIComponent(quote)}`,
     `/quant/calibration?quote=${encodeURIComponent(quote)}`,
     `/trading/trades/${encodeURIComponent(trade)}`,
-    `/structuring/compare?quotes=${encodeURIComponent(quote)}`,
+    `/structuring/compare?quotes=${[quote, ...others].map(encodeURIComponent).join(",")}`,
+    `/structuring/compare?quotes=${encodeURIComponent(quote)},${encodeURIComponent(others[0] ?? quote)}`,
+    ...others.map((q) => `/structuring/quotes/${encodeURIComponent(q)}`),
   ]) {
     await visit(page, s, to);
   }
@@ -290,7 +323,7 @@ async function structurerAndTrader(page: Page, browser: Browser, admin: Admin, b
   nodes.sort(([, a], [, b]) => Math.abs(b.value) - Math.abs(a.value));
   const [, name = "SPX", at = "100%@1y"] = (nodes[0]?.[0] ?? "").split("|");
   const [strike = "100%", tenor = "1y"] = at.split("@");
-  const pnl = (await (await traderPage.request.get("/api/v1/risk/pnl?from=2020-03-02&to=2020-03-20")).json()) as {
+  const pnl = (await (await traderPage.request.get(`/api/v1/risk/pnl?from=${PNL_FROM}&to=${PNL_TO}`)).json()) as {
     daily: { from: string; to: string; total: number }[];
   };
   const worstDay = [...pnl.daily].sort((a, b) => Math.abs(b.total) - Math.abs(a.total))[0];
@@ -311,8 +344,8 @@ async function structurerAndTrader(page: Page, browser: Browser, admin: Admin, b
     node: at,
     strike,
     tenor,
-    pnl_from: "2020-03-02",
-    pnl_to: "2020-03-20",
+    pnl_from: PNL_FROM,
+    pnl_to: PNL_TO,
     pnl_day: worst,
     var: varId,
     hedge: hedgeJob,
@@ -323,8 +356,12 @@ async function structurerAndTrader(page: Page, browser: Browser, admin: Admin, b
     `/trading/risk?run=${e(r.greeks ?? "")}`,
     `/trading/risk?run=${e(r.greeks ?? "")}&view=vega&name=${e(name)}&node=${e(at)}`,
     `/quant/market/${e(name)}?strike=${e(strike)}&tenor=${e(tenor)}`,
-    `/trading/pnl?from=2020-03-02&to=2020-03-20&day=${worst}`,
+    `/trading/pnl?from=${PNL_FROM}&to=${PNL_TO}&day=${worst}`,
     `/risk/var/${e(varId)}`,
+    "/risk/stress",
+    "/trading/risk?view=ladder",
+    "/trading/risk?view=scenarios",
+    `/risk/backtest?var_run=${e(varId)}&from=${PNL_FROM}&to=${PNL_TO}`,
     "/trading/hedging",
     "/trading/hedging?view=ticket",
     `/trading/hedging?view=optimizer&hedgeJob=${e(hedgeJob)}`,
@@ -382,6 +419,11 @@ async function quant(browser: Browser, e: (x: string) => string): Promise<void> 
   const replay = replays.runs?.find((x) => x.id.includes("2020-01-02"))?.id ?? replays.runs?.[0]?.id ?? "";
   q.rec.refs = { replay };
   await visit(quantPage, q, `/quant/replay/${e(replay)}`);
+  // the script lab's example priced as it comes
+  await visit(quantPage, q, "/quant/script");
+  await quantPage.getByRole("button", { name: "Price", exact: true }).click();
+  await expect(quantPage.getByText("per 100 of notional")).toBeVisible({ timeout: 600_000 });
+  await settle(quantPage, q);
   await wander(quantPage, q, ["/quant/market/SPX"]);
   await closeJobs(quantPage, q);
   write(q);

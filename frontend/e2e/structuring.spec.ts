@@ -20,7 +20,7 @@ async function quote(page: import("@playwright/test").Page, barrier: string) {
 test("the structurer builds a Phoenix, solves its coupon, and books it into the trader's book", async ({ page }) => {
   test.setTimeout(240_000); // the quote may wait behind another job in the queue
   await signInAs(page, "structurer+trader");
-  await quote(page, "55");
+  await quote(page, "75"); // a knock-in high enough that the coupon stays positive on a calm market at zero rates
   await expect(page.getByText(/% p\.a\./).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "The desk's lines" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "When it ends" })).toBeVisible();

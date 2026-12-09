@@ -167,7 +167,11 @@ Three layers.
   rebalanced daily or weekly at the cost table's spreads, the cash funded on the bank's curve; the hedged P&L is
   explained beside the naked one, the vega hedge's own P&L on a line of its own.
 - **Vol lab** (`vollab.py`): SSVI, SVI and Heston fitted to a day's chain, stored as replayable runs.
-- **Synthetic data** (`synthetic.py`): a whole lake from fixed seeds, for the tests and the demo.
+- **Synthetic data** (`synthetic.py`): a whole lake from fixed seeds. The tests' lake has flat levels and a slow wave,
+  which their assertions rely on; the demo's (`realistic_market`) comes from a small market model: a square-root
+  variance with leverage, Student-t returns and scripted episodes drives the index, the volatility indices are the
+  variance expected over their horizons under the pricing measure times a premium, the names are betas with noise of
+  their own, and the policy rate, the curve, the credit spread and the implied correlation follow the volatility.
 
 The model stays at spot 100; real levels cross at the boundary through `spot_scale`.
 

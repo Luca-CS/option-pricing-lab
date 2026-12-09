@@ -26,7 +26,7 @@ export const STORIES: Story[] = [
       },
       {
         title: "The coupon, solved",
-        body: "The coupon that prices the note at par, with its standard error, then the desk's lines that take the base price to the client's: provisions, bumps, digitals.",
+        body: "The coupon that prices the note at par, with its standard error, then the desk's lines that take the base price to the client's: provisions, bumps, digitals. On this calm day with rates near zero, they leave a single index little to pay; the book's notes, struck when rates or volatility were higher, pay 4 to 7 %.",
         to: "/structuring/quotes/{quote}",
       },
       {
@@ -41,8 +41,8 @@ export const STORIES: Story[] = [
       },
       {
         title: "Variants side by side",
-        body: "Quotes compared: what differs in their sheets, and what it does to the price.",
-        to: "/structuring/quotes",
+        body: "The Phoenix against an Athena quoted on the same market: what differs in their sheets, and what it does to the coupon and to each line of the desk price.",
+        to: "/structuring/compare?quotes={quote},{quote2}",
       },
     ],
   },
@@ -50,7 +50,7 @@ export const STORIES: Story[] = [
     profile: "trader",
     label: "Trader",
     pitch:
-      "Runs the book: its Greeks down to a node of the surface, its P&L explained day by day, the VaR and its day, and its hedges.",
+      "Runs the book: its Greeks down to a node of the surface, its P&L through a crisis explained day by day, its stress tests and VaR, and its hedges.",
     steps: [
       {
         title: "The book at a glance",
@@ -73,14 +73,24 @@ export const STORIES: Story[] = [
         to: "/quant/market/{name}?strike={strike}&tenor={tenor}",
       },
       {
-        title: "The P&L, explained",
-        body: "Three weeks of end-of-day runs, each day revalued step by step (time, spot, vol, skew, rates…) against what the Greeks predicted. The day that moved the book most is open.",
+        title: "The P&L through a crisis",
+        body: "Eight weeks of end-of-day runs across the fall of the spring of 2020 in the demo's market (the index down a third, the VIX above 60, rates cut to zero), each day revalued step by step (time, spot, vol, skew, rates…) against what the Greeks predicted. The day that moved the book most is open.",
         to: "/trading/pnl?from={pnl_from}&to={pnl_to}&day={pnl_day}",
       },
       {
-        title: "The VaR and its day",
-        body: "Historical VaR by full revaluation: its distribution, the VaR day factor by factor, and each trade's share.",
+        title: "Stress the book",
+        body: "The signed scenario library (a crash, vol up, rates, dividends, correlation…) run on the book, each scenario a full revaluation, with the spot × vol grid beside it.",
+        to: "/risk/stress",
+      },
+      {
+        title: "The VaR and its stressed window",
+        body: "Historical VaR by full revaluation on the last year, and the stressed VaR on the worst year the search found: the crisis. Its distribution, the VaR day factor by factor, and each trade's share.",
         to: "/risk/var/{var}",
+      },
+      {
+        title: "The VaR backtested",
+        body: "Each day of the crisis's explained P&L against the one-day VaR: the exceptions, and how they cluster when the market breaks.",
+        to: "/risk/backtest?var_run={var}&from={pnl_from}&to={pnl_to}",
       },
       {
         title: "The hedges are trades",
@@ -102,11 +112,12 @@ export const STORIES: Story[] = [
   {
     profile: "quant",
     label: "Quant",
-    pitch: "Fits the models to a chain, reads the model risk, lives a product on past closes, writes a payoff.",
+    pitch:
+      "Fits the models to a chain, reads the model risk, lives a product through a crisis, writes and prices a payoff.",
     steps: [
       {
         title: "The market in use",
-        body: "Smiles by maturity, the term structure, the forward and the discount curve, and the lake behind them.",
+        body: "Smiles by maturity, the term structure, the forward and the discount curve, the volatility indices, and the lake behind them.",
         to: "/quant/market",
       },
       {
@@ -120,13 +131,13 @@ export const STORIES: Story[] = [
         to: "/quant/calibration",
       },
       {
-        title: "A product lived on past closes",
-        body: "Struck on a past date, valued along the closes that followed: its value, the cash it paid, and its P&L explained by the Greeks.",
+        title: "A product lived through a crisis",
+        body: "Struck in January 2020, valued along the closes that followed, through the fall and the rebound: its value, the cash it paid, and its P&L explained by the Greeks.",
         to: "/quant/replay/{replay}",
       },
       {
         title: "A payoff script",
-        body: "The language the builder compiles to, checked as it is typed and priced under a model.",
+        body: "The language the builder compiles to, checked as it is typed and priced under a model, with its standard error.",
         to: "/quant/script",
       },
       {

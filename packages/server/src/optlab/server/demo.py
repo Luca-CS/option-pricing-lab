@@ -3,8 +3,9 @@ tests without any real data. `optlab demo data [--to DIR]` builds it, `optlab se
 missing and serves it.
 
 What it holds, all from fixed seeds:
-- `lake/`: the synthetic lake of `optlab.marketdata.synthetic` (seven names, 2019-01-01 to 2021-06-30, with the derived
-  curves, carry, bank and reconstructed surfaces of SPX and NDX);
+- `lake/`: the demo's made-up market (`optlab.marketdata.synthetic.realistic_market`: seven names, 2019-01-01 to
+  2021-06-30, a calm rally, a crisis in the spring of 2020 and its recovery; the volatility indices, rates, credit and
+  implied correlation that go with it), with the derived curves, carry, bank and reconstructed surfaces of SPX and NDX;
 - `archive/simulated_calibration.json`: the simulated calibration (a known Heston model plus noise), the desk's
   starting market;
 - `store/optlab.sqlite`: the market of the last day stored and in use, and a small book struck on its own past
@@ -111,6 +112,19 @@ def deals():
             "Demo bank F",
             {"issuer_call.first_call_months": 6},
         ),
+        # struck in 2019, alive in the crisis of 2020: what the P&L explained, the backtest and the lifecycle show
+        Deal("DEMO-08", "athena", ("SPX",), "2019-06-17", 36, 6e6, "Demo private bank G", {"autocall.first_call": 6}),
+        Deal(
+            "DEMO-09",
+            "phoenix",
+            ("SPX", "NDX"),
+            "2019-10-15",
+            24,
+            4e6,
+            "Demo bank A",
+            {"autocall.first_call": 6, "coupon.barrier": 0.7},
+        ),
+        Deal("DEMO-10", "barrier_reverse_convertible", ("SPX",), "2019-12-16", 18, 2.5e6, "Demo network B"),
     )
 
 
@@ -148,7 +162,7 @@ def build(
 
     from optlab.marketdata.synthetic import synthetic_lake
 
-    synthetic_lake(folder / "lake", START, END, origin="synthetic", options=True)  # made up, and said so
+    synthetic_lake(folder / "lake", START, END, origin="synthetic", options=True, realistic=True)  # made up, said so
     log(f"synthetic lake {START} to {END}: {time.perf_counter() - t0:.0f} s")
 
     from optlab.server.tools import calibration

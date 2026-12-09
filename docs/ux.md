@@ -119,18 +119,24 @@ No request leaves the browser.
 
 - **Replayed, not computed.** `src/demo/transport.ts` answers the API client from a recorded session.
   - `npm run demo:record` (`e2e/record`) runs on a desk serving a fresh demo data folder. It runs what the stories
-    show (a quote, a booking, the book's Greeks, a three-week backfill, a VaR, a fit, a replay), then walks every screen as
-    each profile. The recordings are written to `frontend/demo/recorded/`.
+    show (quotes, a booking, the book's Greeks, ladder and scenarios, a backfill through the demo market's crisis, a
+    stressed VaR, a fit, a replay, a script priced), then walks every screen as each profile. The recordings are written to `frontend/demo/recorded/`.
   - A job of the story replays over a couple of seconds, so it runs as it does on the desk.
   - A request the recording does not hold is refused, read-only, with what it would have done.
 - **Synthetic data, said so.** The demo's lake is made up from a fixed seed (`optlab.marketdata.synthetic`, origin
   `synthetic`), including its option chains. The banner on every screen says so, with the data's date.
+  - It is shaped like a market so that what the screens show reads as one: a stochastic variance with the leverage
+    effect and fat tails drives the index, the volatility indices are the variance it expects over their horizons, the
+    single names are betas on the index with noise of their own, and the policy rate, the long rate, the credit spread
+    and the implied correlation answer the volatility.
+  - Its two and a half years hold a calm rally, a crisis in the spring of 2020 (the index down a third, the VIX above
+    60 and its term structure inverted, rates cut to zero) and the recovery; the book holds notes struck before it.
 - **Three profiles, three stories** (`src/demo/stories.ts`), about three minutes each:
   - the structurer quotes a Phoenix, explains its price and model risk, and finds the trade the trader booked from it;
-  - the trader reads the book's Greeks down to a vega node and its surface, the P&L explained day by day, and the VaR and
-    its day;
-  - the quant fits the models to a chain, reads the model risk, lives a product on past closes, and opens the script
-    lab and the engine.
+  - the trader reads the book's Greeks down to a vega node and its surface, the P&L through the crisis explained day by
+    day, the stress tests, the VaR with its stressed window and its backtest, the hedges and the issuer's calls;
+  - the quant fits the models to a chain, reads the model risk, lives a product through the crisis, prices a script,
+    and opens the engine.
 - **The pricing lab** (`docs/lab.js`, at `lab/` on the site) computes in the browser: closed forms, CRR, the American
   PDE, Heston by Fourier, Monte Carlo and LSM.
   - Running `optlab.core` itself under Pyodide was tried and measured. Prices are well within the budget: under
