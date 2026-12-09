@@ -89,9 +89,10 @@ session. A lake copy is checked file by file against its manifest; the current l
 
 ## Demo data
 
-`optlab serve --demo-data` serves a data folder made only of made-up numbers: the synthetic lake (with option chains
-and basket pseudo-quotes), the simulated calibration, a book of four trades struck on its past markets, and an account
-`demo` whose password is printed once. It is built in `~/.cache/optlab/demo` the first time (about two minutes).
+`optlab serve --demo-data` serves a data folder made only of made-up numbers: the demo's synthetic lake (a market model
+with a crisis in the spring of 2020, option chains and basket pseudo-quotes), the simulated calibration, a book of ten
+trades struck on its past markets with four hedges, and an account `demo` whose password is printed once. It is built in
+`~/.cache/optlab/demo` the first time (a few minutes).
 `optlab demo data --to DIR [--password-stdin]` builds it elsewhere, for the front's development and its end-to-end
 tests; then `optlab --data DIR serve`. Nothing in it comes from a vendor.
 

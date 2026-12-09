@@ -85,12 +85,16 @@ export function DemoLanding() {
         </div>
         <h1 className={classes.headline}>An equity derivatives desk, from the term sheet to the VaR</h1>
         <p className={classes.lede}>
-          Structured products priced by Monte Carlo under local and stochastic-local vol, a risk engine that revalues
-          the book in full, and a market data lake behind it, on one API. This is its front, replaying a session
-          recorded on the desk: pick a profile and follow its story, about three minutes each.
+          Structured products from a term-sheet builder and a payoff language, priced by Monte Carlo under local and
+          stochastic-local vol with the desk's reserves; a risk engine that revalues the book in full for its Greeks,
+          scenarios, VaR and explained P&L; hedges, issuer calls, replays on past closes, and a market data lake behind
+          it, on one API and a C++/CUDA engine. This is its front, replaying sessions recorded on the desk: pick a
+          profile and follow its story, about three minutes each.
         </p>
         <p className={classes.note}>
-          Every number here is made up: a synthetic market from a fixed seed, no vendor's data. The demo is read-only.
+          Every number here is made up: a synthetic market from a fixed seed (a calm rally, a crisis in the spring of
+          2020 and its recovery, with the volatility indices, rates and credit that go with it), no vendor's data. The
+          demo is read-only.
         </p>
       </header>
       <section className={classes.profiles} aria-label="Profiles">

@@ -22,8 +22,11 @@ An equity derivatives lab in Python, C++ and CUDA:
 
 Every stochastic number is checked against an independent reference, within four standard errors.
 
-**Demo**: [luca-cs.github.io/option-pricing-lab](https://luca-cs.github.io/option-pricing-lab/), the desk's front on a
-session recorded on made-up data, with a guided story for each of three profiles: the structurer, the trader and the quant.
+**Demo**: [luca-cs.github.io/option-pricing-lab](https://luca-cs.github.io/option-pricing-lab/), the desk's front replaying
+sessions recorded on made-up data, with a guided story for each of three profiles: the structurer quotes and compares
+notes, the trader follows a book through a crisis (its Greeks, explained P&L, stress tests, VaR and backtest, hedges and
+issuer calls), the quant fits, replays and scripts. The made-up market is shaped like one: a calm rally, a crisis in the
+spring of 2020 with the volatility indices, rates and credit that go with it, and the recovery.
 The [pricing lab](https://luca-cs.github.io/option-pricing-lab/lab/) computes in the browser: prices and Greeks, animated
 Monte Carlo under Black-Scholes or the SPX-calibrated Heston model, the American exercise boundary, and the model-risk
 results below.
@@ -63,9 +66,9 @@ data.
 
 | | |
 |---|---|
-| ![A Phoenix quoted: the coupon solved with its standard error, the policy's model, and the desk's lines from the base coupon to the client's](docs/screens/quote.png) | ![The book's vega by node of the surface, a node picked, and the trades that carry it](docs/screens/vega-nodes.png) |
+| ![A Phoenix quoted: the coupon solved with its standard error, its price and Greeks, and the model the desk's policy chose for it](docs/screens/quote.png) | ![The book's vega by node of the surface, a node picked, and the trades that carry it](docs/screens/vega-nodes.png) |
 | A quote: the coupon solved on the client price, the model the policy chose, the desk's lines | The book's vega by node (K × T), down to the trades behind a node |
-| ![Three weeks of explained P&L: cumulated, day by day, and the cascade by step against the Greeks' prediction](docs/screens/pnl-explained.png) | ![The vol lab: a day's bid and ask implied vols, and SSVI, SVI and Heston fitted to them](docs/screens/vol-lab.png) |
+| ![Eight weeks of explained P&L through a crisis: cumulated, day by day, and the cascade by step against the Greeks' prediction](docs/screens/pnl-explained.png) | ![The vol lab: a day's bid and ask implied vols, and SSVI, SVI and Heston fitted to them](docs/screens/vol-lab.png) |
 | The explained P&L: each day revalued step by step, against what the Greeks predicted | The vol lab: SSVI, SVI and Heston fitted to a chain, with their error against the spread |
 
 - **Builder**: a term-sheet form generated from the schema, and a quote run as a background job with its progress. The
