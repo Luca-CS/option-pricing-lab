@@ -124,7 +124,7 @@ def test_the_store_is_immutable_and_finds_the_latest(tmp_path):
     assert store.put(snap.with_spot_scale(5800.0)) == sid
     assert store.get(sid).spot_scale == pytest.approx(58.0)
     with store.db.read() as c:
-        stored = c.exec_driver_sql("SELECT payload FROM snapshots WHERE snapshot_id = ?", (sid,)).scalar()
+        stored = c.exec_driver_sql("SELECT payload FROM snapshots WHERE snapshot_id = ?", (sid,)).scalar_one()
     assert "spot_scale" not in stored
     with store.db.write() as c:  # someone edits the stored content behind the store's back
         c.exec_driver_sql(

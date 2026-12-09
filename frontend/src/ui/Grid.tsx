@@ -4,22 +4,47 @@
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import {
   type ColumnDef,
+  columnGroupingFeature,
+  columnVisibilityFeature,
+  createExpandedRowModel,
+  createGroupedRowModel,
+  createSortedRowModel,
   type ExpandedState,
   flexRender,
   type GroupingState,
-  getCoreRowModel,
-  getExpandedRowModel,
-  getGroupedRowModel,
-  getSortedRowModel,
+  type RowData,
+  rowAggregationFeature,
+  rowExpandingFeature,
+  rowSortingFeature,
   type SortingState,
-  useReactTable,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
 } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import classes from "./Grid.module.css";
 
-export type GridColumn<T> = ColumnDef<T, unknown> & { meta?: { numeric?: boolean } };
+// The table's features, built once: sorting (the built-in functions that `"auto"` picks from), grouping with its
+// folded rows, and the column meta of a numeric column.
+const features = tableFeatures({
+  rowSortingFeature,
+  columnGroupingFeature,
+  rowAggregationFeature,
+  rowExpandingFeature,
+  columnVisibilityFeature,
+  sortedRowModel: createSortedRowModel(),
+  groupedRowModel: createGroupedRowModel(),
+  expandedRowModel: createExpandedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric, basic: sortFn_basic, datetime: sortFn_datetime, text: sortFn_text },
+  columnMeta: {} as { numeric?: boolean },
+});
 
-export function Grid<T>({
+export type GridColumn<T extends RowData> = ColumnDef<typeof features, T, unknown>;
+
+export function Grid<T extends RowData>({
   data,
   columns,
   groupBy,
@@ -40,23 +65,19 @@ export function Grid<T>({
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const [expanded, setExpanded] = useState<ExpandedState>(true);
   // The table's state must keep its identity between renders: TanStack recomputes its row models when a piece of state
-  // is a new object, and each recomputation queues a reset of the page index, a new state object, hence a render. A
-  // grouping built afresh on each render made that a loop that never ended: the page kept rendering, its CPU busy and
-  // the router's transitions (a filter in the URL) never committed.
+  // is a new object, and a recomputation may reset state, hence another render. A grouping built afresh on each render
+  // once made that a loop that never ended: the page kept rendering, its CPU busy and the router's transitions (a filter
+  // in the URL) never committed.
   const grouping: GroupingState = useMemo(() => (groupBy ? [groupBy] : []), [groupBy]);
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data,
     columns,
     state: { sorting, grouping, expanded },
     onSortingChange: setSorting,
     onExpandedChange: setExpanded,
     getRowId: (row, i, parent) => (parent ? `${parent.id}.${rowKey(row)}` : rowKey(row) || String(i)),
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getGroupedRowModel: getGroupedRowModel(),
-    getExpandedRowModel: getExpandedRowModel(),
     autoResetExpanded: false,
-    autoResetPageIndex: false, // the grid has no pages: nothing to reset when its rows change
   });
   const width = table.getVisibleLeafColumns().length;
   return (
@@ -67,7 +88,7 @@ export function Grid<T>({
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>
               {hg.headers.map((h) => {
-                const numeric = (h.column.columnDef as GridColumn<T>).meta?.numeric;
+                const numeric = h.column.columnDef.meta?.numeric;
                 const sorted = h.column.getIsSorted();
                 return (
                   <th
@@ -117,7 +138,7 @@ export function Grid<T>({
               <tr key={row.id}>
                 {row.getVisibleCells().map((cell) => {
                   if (cell.getIsPlaceholder() || cell.getIsAggregated()) return <td key={cell.id} />;
-                  const numeric = (cell.column.columnDef as GridColumn<T>).meta?.numeric;
+                  const numeric = cell.column.columnDef.meta?.numeric;
                   return (
                     <td key={cell.id} className={numeric ? classes.num : undefined}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
