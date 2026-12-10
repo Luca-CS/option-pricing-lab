@@ -129,10 +129,45 @@ the Greeks of each day before predicted -98,113, so they explain 96 % of it; the
 down to -0.028 on SPX), not the butterfly one; the scenario is valued (local variance floored) and the flag shows next to it.
 
 **Explained P&L.** On 04/11/2026 (SPX +1.6 %), a BRC sold in June: P&L -0.590 per 100, the Greeks of the day before predict
--0.584, so they explain 99 % of it; by step, time -0.025 ± 0.021 (Greeks -0.028), spot -0.213 ± 0.012 (-0.214), vol
--0.415 ± 0.018 (-0.371), skew +0.071 ± 0.013 (+0.036), rates -0.004, dividends -0.003; the cascade ends on the EOD value of the
-day exactly. On 13/03/2020 the cascade of the replay's BRC adds up to the total to 1e-9, where the replay's Taylor
-expansion left a residual of 2.0.
+-0.571, so they explain 97 % of it; by step, time -0.025 ± 0.021 (Greeks -0.028), spot -0.213 ± 0.012 (-0.214), vol
+-0.415 ± 0.018 (-0.358 with the central tenor vegas, -0.371 with the one-sided ones), skew +0.071 ± 0.013 (+0.036), rates
+-0.004, dividends -0.003; the cascade ends on the EOD value of the day exactly. On 13/03/2020 (SPX +9.3 %) the cascade of
+the replay's BRC adds up to the total to 1e-9, where the replay's Taylor expansion left a residual of 2.0; the Greeks leave
+-0.54 of its +7.38 unexplained (-1.31 with a delta and a 1 % gamma and one-sided tenor vegas): spot +0.06, vol -0.54.
+
+**The Greeks' prediction on large moves.** The demo's book (an Athena, a worst-of Phoenix on SPX and NDX, a BRC and a
+capital-protected note) over its crisis, 18/02 to 09/04/2020 at 20,000 paths: P&L +2,091,215 by the cascade. A delta and a 1 % gamma per name, and
+one-sided vegas per tenor, predicted +2,906,912, leaving 815,698 (39 %) unexplained. Gaps of the prediction, not of the cascade,
+made most of it:
+
+| | Spot | Vol | Total unexplained |
+|---|---|---|---|
+| delta and 1 % gamma, one-sided tenor vegas | -483,291 | -292,435 | -815,698 (39 %) |
+| quartic of the 1 and 5 % revaluations, cross gammas | +54,027 | -292,435 | -278,380 (13 %) |
+| and the vols together at 1 and 5 points | +54,027 | -250,983 | -236,928 (11 %) |
+| and central tenor vegas | +54,027 | -105,249 | -91,195 (4.4 %) |
+
+- Spot. The 1 % gamma of an autocall is mostly Monte Carlo noise (on the Athena, -523 ± 1,821 per 1 %², against a 5 %
+  gamma of 893 ± 194), and the prediction multiplied it by x²/2, 125 on the demo's +15.8 % day (25/03): that day alone
+  left 471,333 unexplained, and over the period the gamma term's error is ±335,026. The prediction now reads the
+  revaluations at -5, -1, 0, +1 and +5 %: the quartic through them up to 5 %, their parabola beyond (`pnl.spot_terms`,
+  with `delta_5`, a central difference on the existing ±5 % shocks). The worst-of's cross gamma, computed but unused, adds
+  -270,219 on days when both indices move together. 25/03 now leaves 2,321.
+- Vol, the tenors. A tenor moved alone bends the forward vols on both sides of it, and an autocall is convex in that bend:
+  the one-sided tenor vega holds half a volga that a move of the whole term structure does not have. On 10/03 the
+  worst-of's one-sided tenor vegas add up to 35,965 per point, the central ones to 26,792, its parallel vega 25,739. The
+  EOD run now bumps each tenor down as well (`volga_tenor`, eight revaluations per name, about 15 % more time per EOD; the
+  Greeks of the Risk screen keep their one-sided tenor vegas and their cost) and the prediction takes
+  vega_tenor - volga_tenor / 2.
+- Vol, the curvature. Every vol of a group moved together by ±1 and ±5 points (`vega_all`, `volga_all` and their 5-point
+  twins) gives the curvature along the term structure's level, cross volgas included, read at the vega-weighted mean
+  move (`pnl.vol_terms`). It weighs little here (-280 over the period).
+
+What is left: -91,195, against a Monte Carlo error of ±31,486 on the cascade's steps alone over the 36 days. The worst-of's
+vol step keeps -106,942 (a cross vanna between one index's spot and the other's vols is not measured), the spot step
++54,027 (the Athena and the worst-of, the parabola beyond 5 % on the largest days), the skew step -30,894 (the skew vega
+rotates the one-year 90-110 % skew, the step moves the whole smile), and the other steps under 10,000 each. The demo's market has a +14.7 % day in log (a 3.8-deviation Student draw at a 60 % vol), larger than any day
+of the real crisis: the prediction now reads it from the 5 % revaluations instead of extrapolating the 1 % ones.
 
 ## What is not done, or not measured
 

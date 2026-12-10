@@ -8,7 +8,7 @@ from _paths import spx_lake
 from _stores import risk_store
 
 from optlab.marketdata.replay import struck_sheet
-from optlab.risk import RiskSettings
+from optlab.risk import RiskSettings, grid
 from optlab.risk import pnl as P
 from optlab.structured import preset
 from optlab.structured.trade import Trade
@@ -69,6 +69,78 @@ def brc_2026():
     )
     strike = dt.date(2026, 6, 15)
     return Trade.from_term_sheet("BRC-2026", struck_sheet(sheet, strike), -1.0, strike, strike)
+
+
+def _greeks_of(value) -> dict:
+    """The spot Greeks of a value function of the move in %, as the risk engine reads them from V(-5, -1, 0, 1, 5)."""
+    v = {h: value(h) for h in (-5, -1, 0, 1, 5)}
+    return {
+        "delta|A|": [(v[1] - v[-1]) / 2],
+        "gamma|A|": [v[1] - 2 * v[0] + v[-1]],
+        "delta_5|A|": [(v[5] - v[-5]) / 10],
+        "gamma_5|A|": [(v[5] - 2 * v[0] + v[-5]) / 25],
+    }
+
+
+def _reader(greeks: dict):
+    return lambda k, default=0.0: greeks[k][0] if k in greeks else default
+
+
+def test_the_spot_prediction_is_the_quartic_of_the_revaluations_then_their_parabola():
+    def value(x):
+        return 3.0 * x - 0.8 * x**2 + 0.05 * x**3 - 0.004 * x**4
+
+    g = _greeks_of(value)
+    v = _reader(g)
+    for x in (-4.0, -0.5, 0.3, 2.0, 3.7, 5.0, -5.0):  # the interpolation is exact on a quartic
+        assert sum(P.spot_terms(v, {"A": x}).values()) == pytest.approx(value(x) - value(0), abs=1e-9)
+    for x in (12.0, -9.0):  # beyond 5 %, the parabola through V(-5 %), V, V(+5 %)
+        want = g["delta_5|A|"][0] * x + 0.5 * g["gamma_5|A|"][0] * x * x
+        assert sum(P.spot_terms(v, {"A": x}).values()) == pytest.approx(want, abs=1e-9)
+    t = P.spot_terms(v, {"A": 2.0})
+    assert t["delta"] == pytest.approx(2.0 * g["delta|A|"][0]) and t["gamma"] == pytest.approx(2.0 * g["gamma|A|"][0])
+    assert t["cross_gamma"] == 0.0
+    # a run without the 5 % Greeks predicts with delta and gamma alone
+    old = {k: g[k] for k in ("delta|A|", "gamma|A|")}
+    t = P.spot_terms(_reader(old), {"A": 8.0})
+    assert t["higher_order"] == 0.0
+    assert sum(t.values()) == pytest.approx(8.0 * g["delta|A|"][0] + 32.0 * g["gamma|A|"][0])
+
+
+def test_the_spot_prediction_of_a_basket_takes_its_cross_gammas():
+    g = {"delta|A|": [10.0], "delta|B|": [20.0], "cross_gamma|A~B|": [-3.0]}
+    t = P.spot_terms(_reader(g), {"A": 4.0, "B": -2.0})
+    assert t["delta"] == pytest.approx(40.0 - 40.0) and t["cross_gamma"] == pytest.approx(-3.0 * 4.0 * -2.0)
+    assert P.spot_terms(_reader(g), {"B": -2.0, "A": 4.0})["cross_gamma"] == pytest.approx(24.0)
+
+
+def test_the_vol_prediction_reads_the_curvature_of_the_group_s_vols_moved_together():
+    def value(p):  # the group's value against every vol moved together by p points
+        return 50.0 * p - 6.0 * p**2 + 0.1 * p**3
+
+    vs = {h: value(h) for h in (-5, -1, 0, 1, 5)}
+    g = {
+        "vega_tenor|A|1y": [34.0],  # one-sided: the central 30 plus half a volga of 8
+        "volga_tenor|A|1y": [8.0],
+        "vega_tenor|B|1y": [20.0],
+        "vega_all|*|": [(vs[1] - vs[-1]) / 2],
+        "volga_all|*|": [vs[1] - 2 * vs[0] + vs[-1]],
+        "vega_all_5|*|": [(vs[5] - vs[-5]) / 10],
+        "volga_all_5|*|": [(vs[5] - 2 * vs[0] + vs[-5]) / 25],
+        "vanna|A|": [2.0],
+        "volga|A|": [999.0],  # not read when vega_all is there
+    }
+    moves = {n: [0.0] * len(grid.TENOR_LABELS) for n in ("A", "B")}
+    j = grid.TENOR_LABELS.index("1y")
+    moves["A"][j], moves["B"][j] = 3.0, 3.0
+    t = P.vol_terms(_reader(g), moves, {"A": -2.0, "B": -1.0})
+    assert t["vega"] == pytest.approx(150.0)
+    assert t["vanna"] == pytest.approx(2.0 * -2.0 * 3.0 / len(grid.TENOR_LABELS))
+    assert t["higher_order"] == pytest.approx(value(3.0) - 3.0 * g["vega_all|*|"][0], abs=1e-9)
+    old = {k: x for k, x in g.items() if not k.startswith(("vega_all", "volga_all", "volga_tenor"))}
+    t = P.vol_terms(_reader(old), moves, {})
+    assert t["vega"] == pytest.approx(3.0 * 34.0 + 3.0 * 20.0)  # a run without the tenors down: one-sided
+    assert t["higher_order"] == pytest.approx(0.5 * 999.0 * (3.0 / len(grid.TENOR_LABELS)) ** 2)
 
 
 @pytest.mark.lake

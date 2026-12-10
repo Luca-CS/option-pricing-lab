@@ -12283,6 +12283,24 @@
             "title": "Predicted",
             "default": {}
           },
+          "spot_terms": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Spot Terms",
+            "description": "the spot step's prediction: delta, gamma (at 1 %), higher_order (from 5 %), cross_gamma",
+            "default": {}
+          },
+          "vol_terms": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Vol Terms",
+            "description": "the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)",
+            "default": {}
+          },
           "unexplained": {
             "additionalProperties": {
               "type": "number"
@@ -12602,6 +12620,24 @@
             },
             "type": "object",
             "title": "Predicted",
+            "default": {}
+          },
+          "spot_terms": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Spot Terms",
+            "description": "the spot step's prediction: delta, gamma (at 1 %), higher_order (from 5 %), cross_gamma",
+            "default": {}
+          },
+          "vol_terms": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Vol Terms",
+            "description": "the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)",
             "default": {}
           },
           "unexplained": {
