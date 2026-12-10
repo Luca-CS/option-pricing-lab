@@ -887,7 +887,8 @@ class PnlDay(Doc):
         {}, description="the spot step's prediction: delta, gamma (at 1 %), higher_order (from 5 %), cross_gamma"
     )
     vol_terms: dict[str, float] = Field(
-        {}, description="the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)"
+        {},
+        description="the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)",
     )
     unexplained: dict[str, float] = {}
     release: float | None = Field(default=None, description="the reserve released that day")
@@ -917,7 +918,8 @@ class PnlHistory(Doc):
         {}, description="the spot step's prediction: delta, gamma (at 1 %), higher_order (from 5 %), cross_gamma"
     )
     vol_terms: dict[str, float] = Field(
-        {}, description="the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)"
+        {},
+        description="the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)",
     )
     unexplained: dict[str, float] = {}
     trades: dict[str, PnlTrade] = {}
