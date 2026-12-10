@@ -20,8 +20,10 @@ Hedging instruments (ADR-0025) ride in the groups of their names, valued in clos
 funding curve of d replaces d-1's at the rates step. A simulated trade (a what-if) is never in these runs.
 The steps add up to the value of d plus the cash, less the value of d-1: the total P&L, to the cent. New trades (their value
 less the client price on the day they are dealt), events (cash, calls, knock-ins) and the release of reserves are separate
-lines. The prediction by the Greeks of d-1 (theta, delta and gamma, vega per tenor with vanna and volga, skew vega, rho and
-epsilon per tenor, correlation) applied to the observed moves gives each step's explained part; the rest is unexplained.
+lines. The prediction by the Greeks of d-1 (theta; delta, gamma and the higher orders from the revaluations at 1 and 5 %, and
+the cross gammas of a basket, `spot_terms`; central vega per tenor, vanna, and the higher orders from the group's vols moved together
+by 1 and 5 points, `vol_terms`; skew vega, rho and epsilon per tenor, correlation) applied to the observed moves gives each
+step's explained part; the rest is unexplained.
 """
 
 from __future__ import annotations
@@ -53,7 +55,9 @@ from optlab.structured.portfolio import Book, split_rates
 from optlab.structured.reserves import remaining
 
 STEPS = ("time", "spot", "vol", "skew", "rates", "dividends", "corr", "fx")
-EOD_GREEKS = GreekOptions(kxt="none", curves=True, sticky_strike=False, realistic=False, cross=True, theta=True)
+EOD_GREEKS = GreekOptions(
+    kxt="none", curves=True, sticky_strike=False, realistic=False, cross=True, theta=True, tenor_down=True
+)
 
 
 def group_seed(label: str) -> int:
@@ -487,20 +491,101 @@ def _moves(ga, gb_ctx, ratio, cur) -> dict:
     return row
 
 
-def _predict(greeks: dict, row: dict, names, cur, days: int) -> dict:
-    """The P&L the Greeks of d-1 predict for each step, from the observed moves."""
-    v = lambda k: (greeks.get(k) or [0.0])[0]  # noqa: E731
+SPOT_TERMS = ("delta", "gamma", "higher_order", "cross_gamma")
+VOL_TERMS = ("vega", "vanna", "higher_order")
+
+
+def _curve(d1: float, g1: float, d5: float, g5: float, x: float) -> float:
+    """The change of a value for a move `x` (in units of the small bump) read from its revaluations at -5, -1, 0, +1 and
+    +5 units through their first and second differences (d1, g1 at one unit, d5, g5 at five): up to 5 the quartic through
+    those five values (a1 x + a2 x^2 + a3 x^3 + a4 x^4 with a3 = (d5 - d1) / 24, a4 = (g5 - g1) / 48, a1 = d1 - a3,
+    a2 = g1 / 2 - a4), an interpolation; beyond, the parabola through the values at -5, 0 and +5 (d5 x + g5 x^2 / 2), which
+    meets the quartic at 5."""
+    if abs(x) <= 5.0:
+        a3, a4 = (d5 - d1) / 24.0, (g5 - g1) / 48.0
+        return (d1 - a3) * x + (0.5 * g1 - a4) * x**2 + a3 * x**3 + a4 * x**4
+    return d5 * x + 0.5 * g5 * x * x
+
+
+def spot_terms(v, xs: dict) -> dict:
+    """The spot step the Greeks of d-1 predict for moves `xs` {name: simple return in %}, split into delta and gamma at 1 %,
+    the higher orders and the cross gammas. `v(key, default)` reads a Greek.
+
+    The revaluations behind the Greeks are V at -5, -1, 0, +1 and +5 %: the prediction is `_curve` of delta, gamma,
+    delta_5 and gamma_5, exact at those five moves. Extrapolating the 1 % gamma of a barrier product to a 15 % move would
+    multiply its Monte Carlo error by 112 and read its curvature at the wrong scale. A run without delta_5 or gamma_5 falls
+    back on the 1 % ones (delta and gamma alone). The cross gammas (per 1 % of each name) take the joint move of every pair
+    of a basket."""
+    out = dict.fromkeys(SPOT_TERMS, 0.0)
+    for n, x in xs.items():
+        d1, g1 = v(f"delta|{n}|"), v(f"gamma|{n}|")
+        total = _curve(d1, g1, v(f"delta_5|{n}|", d1), v(f"gamma_5|{n}|", g1), x)
+        out["delta"] += d1 * x
+        out["gamma"] += 0.5 * g1 * x * x
+        out["higher_order"] += total - d1 * x - 0.5 * g1 * x * x
+    names = list(xs)
+    for i, a_ in enumerate(names):
+        for b_ in names[i + 1 :]:
+            out["cross_gamma"] += (v(f"cross_gamma|{a_}~{b_}|") or v(f"cross_gamma|{b_}~{a_}|")) * xs[a_] * xs[b_]
+    return out
+
+
+def tenor_vega(v, name: str, label: str) -> float:
+    """The central vega of one tenor, vega_tenor - volga_tenor / 2, when the run has the tenor down (else the one-sided
+    vega_tenor). Moved alone, a tenor bends the forward vols on both sides of it: an autocall is convex in that bend, so
+    its one-sided tenor vega holds half a large volga that a move of the whole term structure does not have (on the
+    demo's worst-of the one-sided tenor vegas add up to 1.9 times the parallel vega, the central ones to 1.04)."""
+    return v(f"vega_tenor|{name}|{label}") - 0.5 * v(f"volga_tenor|{name}|{label}")
+
+
+def vol_terms(v, dvs: dict, xs: dict) -> dict:
+    """The vol step the Greeks of d-1 predict for the at-the-money moves `dvs` {name: [move per tenor, in points]}, after
+    the spot moves `xs` {name: %}: vega per tenor (central, `tenor_vega`), vanna (each name's spot move against its mean
+    vol move) and the higher orders.
+
+    The higher orders are read along every vol of the group moved together (`vega_all`, `volga_all` at one point and at
+    five, `_curve`), at the vega-weighted mean move p = sum vega_T dv_T / sum vega_T (the equal mean when that ratio leaves
+    the range of the moves): _curve(p) - vega_all p. On a basket they hold the cross volgas, which a volga per name misses;
+    a worst-of's value is concave in its names' vols moving together. A run without vega_all takes half the volga of each
+    name on its mean move."""
+    out = dict.fromkeys(VOL_TERMS, 0.0)
+    total_vega, all_moves = 0.0, []
+    for n, dv in dvs.items():
+        vegas = [tenor_vega(v, n, lab) for lab in grid.TENOR_LABELS]
+        out["vega"] += float(np.dot(vegas, dv))
+        total_vega += float(sum(vegas))
+        out["vanna"] += v(f"vanna|{n}|") * xs.get(n, 0.0) * float(np.mean(dv))
+        all_moves += list(dv)
+    if not all_moves:
+        return out
+    if v("vega_all|*|", None) is None:
+        out["higher_order"] = sum(0.5 * v(f"volga|{n}|") * float(np.mean(dv)) ** 2 for n, dv in dvs.items())
+        return out
+    lo, hi = min(all_moves), max(all_moves)
+    p = out["vega"] / total_vega if abs(total_vega) > 1e-9 else None
+    if p is None or not lo - 1e-12 <= p <= hi + 1e-12:
+        p = float(np.mean(all_moves))
+    d1, g1 = v("vega_all|*|"), v("volga_all|*|")
+    out["higher_order"] = _curve(d1, g1, v("vega_all_5|*|", d1), v("volga_all_5|*|", g1), p) - d1 * p
+    return out
+
+
+def _predict(greeks: dict, row: dict, names, cur, days: int) -> tuple[dict, dict]:
+    """(the P&L the Greeks of d-1 predict for each step from the observed moves, {"spot": spot_terms, "vol": vol_terms})."""
+
+    def v(k, default=0.0):
+        got = greeks.get(k)
+        return got[0] if got else default
+
     out = {s: 0.0 for s in STEPS}
     out["time"] = v("theta|*|") * days
+    xs = {n: float(np.expm1(row.get(f"spot:{n}", 0.0))) / 0.01 for n in names}
+    st = spot_terms(v, xs)
+    out["spot"] = float(sum(st.values()))
+    dvs = {n: [row.get(f"atm:{n}:{lab}", 0.0) / 0.01 for lab in grid.TENOR_LABELS] for n in names}
+    vt = vol_terms(v, dvs, xs)
+    out["vol"] = float(sum(vt.values()))
     for n in names:
-        x = float(np.expm1(row.get(f"spot:{n}", 0.0))) / 0.01
-        out["spot"] += v(f"delta|{n}|") * x + 0.5 * v(f"gamma|{n}|") * x * x
-        par = 0.0
-        for lab in grid.TENOR_LABELS:
-            dv = row.get(f"atm:{n}:{lab}", 0.0) / 0.01
-            out["vol"] += v(f"vega_tenor|{n}|{lab}") * dv
-            par += dv / len(grid.TENOR_LABELS)
-        out["vol"] += v(f"vanna|{n}|") * x * par + 0.5 * v(f"volga|{n}|") * par * par
         out["skew"] += v(f"skew_vega|{n}|") * row.get(f"skew:{n}", 0.0) / 0.01
         for lab in grid.TENOR_LABELS:
             out["dividends"] += v(f"epsilon_tenor|{n}|{lab}") * row.get(f"div:{n}:{lab}", 0.0) / 1e-4
@@ -510,7 +595,18 @@ def _predict(greeks: dict, row: dict, names, cur, days: int) -> dict:
         if k.startswith("corr:"):
             a_, b_ = k[5:].split("|")
             out["corr"] += (v(f"corr|{a_}~{b_}|") or v(f"corr|{b_}~{a_}|")) * x / 0.01
-    return out
+    return out, {"spot": st, "vol": vt}
+
+
+def _add_prediction(trade: dict, prediction: tuple[dict, dict], pred_book: dict, terms_book: dict) -> None:
+    """A position's prediction and its terms, kept on the trade and added to the book's."""
+    pr, terms = prediction
+    trade["predicted"], trade["spot_terms"], trade["vol_terms"] = pr, terms["spot"], terms["vol"]
+    for s in STEPS:
+        pred_book[s] += pr[s]
+    for step, part in terms.items():
+        for k, x in part.items():
+            terms_book[step][k] += x
 
 
 def end_context(lake, ga: RiskGroup, bda: BookDay, bdb: BookDay, b: dt.date, layer: str):
@@ -574,6 +670,7 @@ def explain_day(
     n_days = len(CALENDARS["nyse"].business_days(a + dt.timedelta(days=1), b))
     steps_book = {s: [0.0, 0.0] for s in STEPS}
     pred_book = {s: 0.0 for s in STEPS}
+    terms_book = {"spot": dict.fromkeys(SPOT_TERMS, 0.0), "vol": dict.fromkeys(VOL_TERMS, 0.0)}
     per_trade: dict = {}
     groups_out = []
     greeks_a = {p["trade_id"]: p["greeks"] for p in ea["positions"]}
@@ -619,10 +716,7 @@ def explain_day(
         row = _moves(ga, gb_ctx, ratio, cur)
         for p in names_pos:
             g = greeks_a.get(p) or {}
-            pr = _predict(g, row, names, cur, n_days)
-            per_trade[p]["predicted"] = pr
-            for s in STEPS:
-                pred_book[s] += pr[s]
+            _add_prediction(per_trade[p], _predict(g, row, names, cur, n_days), pred_book, terms_book)
             v_a = float(np.mean(values["base"][names_pos.index(p)]))
             v_b = float(np.mean(values["fx"][names_pos.index(p)]))
             t = bda.trades[p]
@@ -689,6 +783,8 @@ def explain_day(
         "to": b.isoformat(),
         "steps": {s: [v[0], float(np.sqrt(v[1]))] for s, v in steps_book.items()},
         "predicted": pred_book,
+        "spot_terms": terms_book["spot"],
+        "vol_terms": terms_book["vol"],
         "unexplained": {s: steps_book[s][0] - pred_book[s] for s in STEPS},
         "total": total,
         "predicted_total": float(sum(pred_book.values())),
@@ -719,6 +815,7 @@ def cumulative(store: RiskStorage, start, end) -> dict:
     """Daily and cumulated explained P&L between two dates from the stored runs: per step, per trade, and the curve."""
     runs = store.runs("pnl", start, end)
     days, curve, steps, trades, pred = [], [], {s: 0.0 for s in STEPS}, {}, {s: 0.0 for s in STEPS}
+    terms = {"spot_terms": dict.fromkeys(SPOT_TERMS, 0.0), "vol_terms": dict.fromkeys(VOL_TERMS, 0.0)}
     acc = 0.0
     daily = []
     for r in runs:
@@ -735,6 +832,8 @@ def cumulative(store: RiskStorage, start, end) -> dict:
                 "total": p["total"],
                 "steps": p["steps"],
                 "predicted": p["predicted"],
+                "spot_terms": p.get("spot_terms", {}),
+                "vol_terms": p.get("vol_terms", {}),
                 "unexplained": p["unexplained"],
                 "release": p.get("release", 0.0),
                 "new_trades": p["new_trades"],
@@ -744,6 +843,9 @@ def cumulative(store: RiskStorage, start, end) -> dict:
         for s in STEPS:
             steps[s] += p["steps"][s][0]
             pred[s] += p["predicted"][s]
+        for part, acc_ in terms.items():
+            for k in acc_:
+                acc_[k] += p.get(part, {}).get(k, 0.0)
         for k, v in p["trades"].items():
             row = trades.setdefault(k, {"total": 0.0, "steps": {s: 0.0 for s in STEPS}, "group": v["group"]})
             row["total"] += v["total"]
@@ -757,6 +859,7 @@ def cumulative(store: RiskStorage, start, end) -> dict:
         "daily": daily,
         "steps": steps,
         "predicted": pred,
+        **terms,
         "unexplained": {s: steps[s] - pred[s] for s in STEPS},
         "trades": trades,
         "total": acc,

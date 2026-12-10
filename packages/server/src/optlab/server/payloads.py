@@ -883,6 +883,12 @@ class PnlDay(Doc):
     total: float
     steps: dict[str, list[float]] = Field({}, description="step -> [value, se], in the cascade's order")
     predicted: dict[str, float] = {}
+    spot_terms: dict[str, float] = Field(
+        {}, description="the spot step's prediction: delta, gamma (at 1 %), higher_order (from 5 %), cross_gamma"
+    )
+    vol_terms: dict[str, float] = Field(
+        {}, description="the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)"
+    )
     unexplained: dict[str, float] = {}
     release: float | None = Field(default=None, description="the reserve released that day")
     new_trades: list[Any] = []
@@ -907,6 +913,12 @@ class PnlHistory(Doc):
     order: list[str] = Field([], description="the cascade's steps, in order")
     steps: dict[str, float] = {}
     predicted: dict[str, float] = {}
+    spot_terms: dict[str, float] = Field(
+        {}, description="the spot step's prediction: delta, gamma (at 1 %), higher_order (from 5 %), cross_gamma"
+    )
+    vol_terms: dict[str, float] = Field(
+        {}, description="the vol step's prediction: vega (per tenor), vanna, higher_order (the vols together, 1 and 5 points)"
+    )
     unexplained: dict[str, float] = {}
     trades: dict[str, PnlTrade] = {}
     total: float | None = None

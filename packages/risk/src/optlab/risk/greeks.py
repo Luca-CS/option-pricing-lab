@@ -5,12 +5,18 @@ Desk cash conventions, in the payment currency, from the desk's side (the positi
   units, or delta / (1 % |q| N) of the notional; sticky moneyness (the model's own), sticky strike, and realistic (the
   at-the-money vols follow the measured spot-vol betas) side by side;
 - gamma: change of that delta for +1 %, (V(+h) - 2 V + V(-h)) (1 % / h)^2, at h = 1 % and at h = 5 % (gamma_5, same unit);
+  delta_5 is the delta at h = 5 % (no further revaluation): with gamma_5 it is the parabola through V(-5 %), V, V(+5 %);
 - vega: per +1 implied vol point, central; per +1 % of the vols (vega_relative); per tenor and per node of the grid
-  (one-sided tents, `grid`), net (signed sum), gross (sum of the absolute nodes) and weighted (sum_T vega_T sqrt(1 y / T),
+  (one-sided tents, `grid`; with `tenor_down` and without nodes, the tenor down as well gives volga_tenor, and
+  vega_tenor - volga_tenor / 2 is the central vega of the tenor: a tenor moved alone bends the forward vols on both sides
+  of it, so the one-sided vega of an autocall's tenor holds a large half volga that a move of the whole term structure
+  does not have), net (signed sum), gross (sum of the absolute nodes) and weighted (sum_T vega_T sqrt(1 y / T),
   also revalued directly as one shock, vega_weighted_direct); volga = change of vega per point, vanna = change of delta per
   point; skew vega per +1 point of the 90-110 % rotation at one year; shifted vega (vega_shifted): the at-the-money vol of
   every tenor up one point, each strike by (sigma + s) / (sigma_ATM + s) points, an absolute move at the money and a
-  relative one in the wings (s = 0, the default `vol_shift`; a large s is the parallel vega), central;
+  relative one in the wings (s = 0, the default `vol_shift`; a large s is the parallel vega), central; every vol of the
+  group together (`vega_all`, `volga_all`, and at `vol_large` = 5 points `vega_all_5`, `volga_all_5`): their curvature
+  holds the cross volgas of a basket;
 - theta: one business day of roll, market frozen; split into carry (the spot not drifting to its forward), events (cash of the
   day less its value the day before) and decay (the rest: time value, discounting, and what the day's fixings settle);
 - rho (rate: discount and forward), rho_discount, rho_forward, epsilon (dividend yield), repo: per +1 bp, central at
@@ -55,6 +61,7 @@ UNITS = {
     "vega_weighted": "currency per +1 vol point x sqrt(1 y / T)",
     "vega_shifted": "currency per +1 at-the-money vol point, the wings in proportion (sigma + s) / (sigma_ATM + s)",
     "volga": "currency per +1 vol point, per +1 vol point",
+    "vega_all": "currency per +1 implied vol point of every name of the group together",
     "vanna": "currency per +1 % spot, per +1 vol point",
     "skew_vega": "currency per +1 vol point of the 90-110 % skew at one year",
     "theta": "currency per business day (roll, market frozen)",
@@ -74,6 +81,7 @@ class Bumps:
     spot: float = 0.01
     spot_large: float = 0.05
     vol: float = 0.01
+    vol_large: float = 0.05  # the group's vols together, for the curvature of the explained P&L's vol step
     vol_relative: float = 0.01
     rate_bp: float = 10.0
     corr: float = 0.01
@@ -97,6 +105,7 @@ class GreekOptions:
     realistic: bool = True  # needs RiskEnv.betas
     cross: bool = True  # vanna, volga, cross gamma, correlation
     theta: bool = True
+    tenor_down: bool = False  # each tenor down as well (volga_tenor, the central tenor vega): the EOD runs, for the P&L
 
     @classmethod
     def from_dict(cls, d: dict | None) -> GreekOptions:
@@ -157,6 +166,8 @@ def plan(
         _plan_shifted(S, M, n, b, (ctx.vols[n] if basket else ctx.surface))
         _plan_carry(S, M, n, b, o, env)
     _plan_totals(M, names, tenor_name)
+    if o.cross:
+        _plan_group_vol(S, M, names, b)
     _plan_rates(S, M, cur, b, o)
     if funding:
         _plan_funding(S, M, b, o)
@@ -184,6 +195,7 @@ def _plan_spot(S: dict, M: list, n: str, b: Bumps, o: GreekOptions, env: RiskEnv
     S[f"S+|{n}"], S[f"S-|{n}"] = Shock(spot={n: H}), Shock(spot={n: -H})
     M += [
         _central(f"delta|{n}|", f"s+|{n}", f"s-|{n}", unit_s),
+        _central(f"delta_5|{n}|", f"S+|{n}", f"S-|{n}", 0.01 / H),
         _second(f"gamma|{n}|", f"s+|{n}", f"s-|{n}", unit_s**2),
         _second(f"gamma_5|{n}|", f"S+|{n}", f"S-|{n}", (0.01 / H) ** 2),
     ]
@@ -230,6 +242,9 @@ def _plan_vol(S: dict, M: list, n: str, b: Bumps, o: GreekOptions, kxt: bool, te
             key = f"t{j}|{n}"
             S[key] = Shock(vol={n: VolMove(term={j: v})})
             tm = _one_sided(f"vega_tenor|{n}|{label}", key, unit_v)
+            if o.tenor_down:  # its volga, so that vega_tenor - volga_tenor / 2 is the central vega
+                S[f"t{j}-|{n}"] = Shock(vol={n: VolMove(term={j: -v})})
+                M.append(_second(f"volga_tenor|{n}|{label}", key, f"t{j}-|{n}", unit_v**2))
         M.append(tm)
         tenors.append(tm)
         tenor_name.setdefault(label, []).append(tm)
@@ -292,10 +307,29 @@ def _plan_carry(S: dict, M: list, n: str, b: Bumps, o: GreekOptions, env: RiskEn
         ]
 
 
+def _plan_group_vol(S: dict, M: list, names: list, b: Bumps) -> None:
+    """Every vol of the group up and down together, by one point and by `vol_large`: vega and volga at both sizes
+    (`vega_all`, `volga_all`, `vega_all_5`, `volga_all_5`), whose curvature takes the cross volgas of a basket."""
+    v, V = b.vol, b.vol_large
+    if len(names) == 1:  # the name's own parallel shocks
+        up, down = f"v+|{names[0]}", f"v-|{names[0]}"
+    else:
+        up, down = "va+", "va-"
+        S[up], S[down] = Shock(vol={n: VolMove(v) for n in names}), Shock(vol={n: VolMove(-v) for n in names})
+    S["VA+"], S["VA-"] = Shock(vol={n: VolMove(V) for n in names}), Shock(vol={n: VolMove(-V) for n in names})
+    M += [
+        _central("vega_all|*|", up, down, 0.01 / v),
+        _second("volga_all|*|", up, down, (0.01 / v) ** 2),
+        _central("vega_all_5|*|", "VA+", "VA-", 0.01 / V),
+        _second("volga_all_5|*|", "VA+", "VA-", (0.01 / V) ** 2),
+    ]
+
+
 def _plan_totals(M: list, names: list, tenor_name: dict) -> None:
     """Every name together, for a group of several names."""
     for g in (
         "delta",
+        "delta_5",
         "gamma",
         "gamma_5",
         "vega",

@@ -78,6 +78,21 @@ function DayDetail({ day, order }: { day: Day; order: string[] }) {
             ],
           }))}
         />
+        {day.spot_terms && Object.keys(day.spot_terms).length > 0 ? (
+          <p className={`${c.faint} ${c.pad}`}>
+            Spot predicted: delta {formatNumber(day.spot_terms.delta, { sign: true })}, gamma{" "}
+            {formatNumber(day.spot_terms.gamma, { sign: true })}, higher orders (from the 5 % revaluations){" "}
+            {formatNumber(day.spot_terms.higher_order, { sign: true })}, cross gamma{" "}
+            {formatNumber(day.spot_terms.cross_gamma, { sign: true })}.
+          </p>
+        ) : null}
+        {day.vol_terms && Object.keys(day.vol_terms).length > 0 ? (
+          <p className={`${c.faint} ${c.pad}`}>
+            Vol predicted: vega by tenor {formatNumber(day.vol_terms.vega, { sign: true })}, vanna{" "}
+            {formatNumber(day.vol_terms.vanna, { sign: true })}, higher orders (the vols together, 1 and 5 points){" "}
+            {formatNumber(day.vol_terms.higher_order, { sign: true })}.
+          </p>
+        ) : null}
         <p className={`${c.faint} ${c.pad}`}>
           Reserve released that day: {formatNumber(day.release)}.{" "}
           {(day.new_trades?.length ?? 0) > 0 ? `New trades: ${(day.new_trades ?? []).join(", ")}.` : ""}

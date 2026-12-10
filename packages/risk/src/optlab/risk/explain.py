@@ -7,7 +7,7 @@ Under each rule (`shocks.RULES`) the spot step reads d-1's surface as that rule 
 keeps it, sticky strike holds the vols at absolute strikes, realistic adds the at-the-money move the spot-vol betas predict.
 The vol and skew steps then carry what the rule did not. The skew step ends on d's surface whatever the rule, so spot, vol and
 skew add up to the same amount under the three rules: the rule decides only how that amount is split, and the Greeks of the
-rule (its delta) predict its spot step.
+rule (its delta, with the curvature of `pnl.spot_terms`) predict its spot step.
 
 Node by node, under one rule, from the surface after the spot step (S) to d's surface (S_d), each step is a full revaluation
 on d-1's seeds, so the steps add up to the vol and skew steps exactly. With m_ij the move of the implied vol at the node
@@ -47,6 +47,8 @@ from optlab.risk.pnl import (
     eod,
     explain_day,
     real_fixings,
+    spot_terms,
+    tenor_vega,
 )
 from optlab.risk.shocks import RULES, RiskEnv, Shock
 from optlab.risk.store import RiskStorage, code_version, run_key
@@ -203,6 +205,15 @@ class _Acc:
     def greek(self, positions, key: str) -> float:
         return _book_greek(self.greeks_a, positions, key)
 
+    def reader(self, positions):
+        """`v(key, default)` over the positions, as `pnl.spot_terms` reads Greeks: `default` when no position has it."""
+
+        def v(key: str, default: float = 0.0) -> float:
+            held = any((self.greeks_a.get(p) or {}).get(key) for p in positions)
+            return self.greek(positions, key) if held else default
+
+        return v
+
 
 def _group_rules(acc: _Acc, value, contexts, names, positions, ratio, sb, deltas_rule, v_skew) -> dict:
     """Spot, vol and skew of one group under each rule, and their prediction; {rule: values after its spot step}."""
@@ -216,12 +227,13 @@ def _group_rules(acc: _Acc, value, contexts, names, positions, ratio, sb, deltas
             acc.steps[r][step][0] += m
             acc.steps[r][step][1] += se**2
         ss = _surfaces(contexts[r]["spot"])
+        xs = {n: float(ratio[n] - 1.0) / 0.01 for n in names}
+        acc.pred[r]["spot"] += sum(spot_terms(acc.reader(positions), xs).values())
         for n in names:
-            x = float(ratio[n] - 1.0) / 0.01
-            delta = acc.greek(positions, f"delta|{n}|") if r == "sticky_moneyness" else deltas_rule[r][n]
-            acc.pred[r]["spot"] += delta * x + 0.5 * acc.greek(positions, f"gamma|{n}|") * x * x
+            if r != "sticky_moneyness":  # the rule's own delta in place of sticky moneyness's, the curvature kept
+                acc.pred[r]["spot"] += (deltas_rule[r][n] - acc.greek(positions, f"delta|{n}|")) * xs[n]
             acc.pred[r]["vol"] += sum(
-                acc.greek(positions, f"vega_tenor|{n}|{lab}") * dv / 0.01
+                tenor_vega(acc.reader(positions), n, lab) * dv / 0.01
                 for lab, dv in zip(grid.TENOR_LABELS, _atm_move(ss[n], sb[n]))
             )
             acc.pred[r]["skew"] += acc.greek(positions, f"skew_vega|{n}|") * (_skew_of(sb[n]) - _skew_of(ss[n])) / 0.01
@@ -253,7 +265,7 @@ def _group_nodes(acc: _Acc, value, start, sb, names, positions, tenors, detail, 
         if not row["groups"]:  # a name in several groups (alone and in a basket) has one surface per day
             row["moves"], row["deltas"] = moves.tolist(), node_deltas(ss[n]).tolist()
         row["predicted_level"] = [
-            row["predicted_level"][j] + acc.greek(positions, f"vega_tenor|{n}|{lab}") * float(moves[ATM, j]) / 0.01
+            row["predicted_level"][j] + tenor_vega(acc.reader(positions), n, lab) * float(moves[ATM, j]) / 0.01
             for j, lab in enumerate(grid.TENOR_LABELS)
         ]
         row["skipped"] = [j for j in range(len(grid.TENORS)) if j not in tenors]
