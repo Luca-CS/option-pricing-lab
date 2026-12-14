@@ -10,7 +10,7 @@ dependencies = [
     "optlab-structured",
     "optlab-marketdata",
     "optlab-risk",
-    "numpy>=2.5",
+    "numpy>=2.5.5",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",  # Settings (ADR-0012)
     "sqlalchemy>=2.1",  # SQLAlchemy Core, no ORM (ADR-0007)

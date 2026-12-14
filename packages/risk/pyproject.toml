@@ -8,7 +8,7 @@ dependencies = [
     "optlab-core",
     "optlab-structured",
     "optlab-marketdata",
-    "numpy>=2.5",
+    "numpy>=2.5.5",
     "scipy>=1.18",
     "pandas>=3.1",
 ]
