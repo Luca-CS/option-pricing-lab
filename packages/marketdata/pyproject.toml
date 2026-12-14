@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-yahoo = ["yfinance>=1.7"]  # personal-use option chains and closes
+yahoo = ["yfinance>=1.8.0"]  # personal-use option chains and closes
 
 [build-system]
 requires = ["hatchling==1.33.0"]
