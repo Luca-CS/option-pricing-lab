@@ -5,7 +5,7 @@ description = "optlab's core: closed forms, models, Monte Carlo, calibration (SS
 requires-python = ">=3.14"
 license = "MIT"
 dependencies = [
-    "numpy>=2.5",
+    "numpy>=2.5.5",
     "scipy>=1.18",
 ]
 
