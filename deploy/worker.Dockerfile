@@ -8,7 +8,7 @@
 #     docker build -f deploy/worker.Dockerfile -t optlab-worker .
 FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
-FROM nvidia/cuda:12.9.1-devel-ubuntu24.04@sha256:020bc241a628776338f4d4053fed4c38f6f7f3d7eb5919fecb8de313bb8ba47c AS build
+FROM nvidia/cuda:12.9.2-devel-ubuntu24.04@sha256:16656a1ef115bca9e1f820c6349876f1486d2b3c9a0e615773799fe402960dc5 AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends g++ make cmake ca-certificates \
  && rm -rf /var/lib/apt/lists/*
@@ -24,7 +24,7 @@ RUN uv sync --locked --no-dev --no-editable --extra yahoo --python 3.14.7 \
            /opt/python/*/lib/python3.14/ensurepip/_bundled /opt/python/*/bin/pip*
 # no pip at run time: the venv is uv's, and pip carries its own copies of certifi, urllib3 and others
 
-FROM nvidia/cuda:12.9.1-base-ubuntu24.04@sha256:29e5e3425e2e0f5a4e97c9fb4695ba4887cd78210a43cf94c3bcafc6ab01c5e6
+FROM nvidia/cuda:12.9.2-base-ubuntu24.04@sha256:bb0d3cf98bade70e5bf3e15d92355d1418b9628f59b7ed853e83ea66ff20fa49
 # the distribution's security updates since the base image was built (July 2025)
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
